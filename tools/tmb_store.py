@@ -183,8 +183,21 @@ def resolve(target: str, index: dict[str, Card]) -> Card | None:
 
 # --- запись -------------------------------------------------------------
 
-_NEEDS_QUOTE = re.compile(r'[:#\[\]{}",|>&*!%@`]|^\s|\s$|^(?:true|false|null|yes|no|~)$', re.I)
+_SAFE_SCALAR = re.compile(r"^[^\s:#\[\]{}\"'|>&*!%@`,?~-][^:#\[\]{}\"'|>&*!%@`\n]*$")
 _DATE_LIKE = re.compile(r"^[~?\d][\d\-/?]*$")
+_BOOL_LIKE = {"true", "false", "null", "yes", "no", "~", "on", "off"}
+
+
+def _needs_quote(text: str) -> bool:
+    if text == "" or _DATE_LIKE.match(text):
+        return True
+    if text.lower() in _BOOL_LIKE:
+        return True
+    if not _SAFE_SCALAR.match(text):
+        return True
+    if text != text.strip():
+        return True
+    return False
 
 
 def _yaml_scalar(value) -> str:
@@ -193,9 +206,7 @@ def _yaml_scalar(value) -> str:
     if isinstance(value, (int, float)):
         return repr(value) if isinstance(value, float) else str(value)
     text = str(value)
-    if text == "":
-        return '""'
-    if _NEEDS_QUOTE.search(text) or _DATE_LIKE.match(text):
+    if _needs_quote(text):
         return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
     return text
 
@@ -270,6 +281,8 @@ def write_card(folder: str, title: str, front: dict, body: str = "",
         return path, "дополнено"
     front.setdefault("created", now)
     front["updated"] = now
+    if path.exists() and not merge:
+        return path, "уже есть"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(render(_ordered(front), body), encoding="utf-8")
     return path, "создано"
