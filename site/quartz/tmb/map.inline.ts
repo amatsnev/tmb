@@ -54,6 +54,40 @@ function loadYandex(): Promise<any> {
   return window.__tmbYmaps
 }
 
+// Яндекс при создании карты впрыскивает свои стили в <head> обычными <style>.
+// Quartz при SPA-переходе удаляет всё без data-persist — карта остаётся без CSS
+// (схлопывается в 0x0, видна только строка копирайта). Поэтому помечаем их.
+function persistYandexStyles(): void {
+  for (const el of Array.from(document.head.querySelectorAll("style"))) {
+    if (!el.hasAttribute("data-persist") && (el.textContent || "").includes("ymaps")) {
+      el.setAttribute("data-persist", "")
+    }
+  }
+}
+
+// Яндекс добавляет стили порциями (и после загрузки тайлов тоже), поэтому следим
+// за <head> и помечаем новые: одноразовый проход ловил не все.
+function watchYandexStyles(): void {
+  const w = window as any
+  if (w.__tmbStyleObserver) return
+  const observer = new MutationObserver((mutations) => {
+    for (const mutation of mutations) {
+      for (const node of Array.from(mutation.addedNodes)) {
+        const el = node as HTMLElement
+        if (!el || el.nodeType !== 1) continue
+        if (el.tagName === "STYLE" && (el.textContent || "").includes("ymaps")) {
+          el.setAttribute("data-persist", "")
+        }
+        el.querySelectorAll?.("style").forEach((s) => {
+          if ((s.textContent || "").includes("ymaps")) s.setAttribute("data-persist", "")
+        })
+      }
+    }
+  })
+  observer.observe(document.head, { childList: true, subtree: true })
+  w.__tmbStyleObserver = observer
+}
+
 function initYandexMap(node: HTMLElement, canvas: HTMLElement, lat: number, lon: number) {
   loadYandex()
     .then((ymaps: any) => {
@@ -62,6 +96,9 @@ function initYandexMap(node: HTMLElement, canvas: HTMLElement, lat: number, lon:
         zoom: 16,
         controls: ["zoomControl"],
       })
+      persistYandexStyles()
+      watchYandexStyles()
+      setTimeout(persistYandexStyles, 500)
       const placemark = new ymaps.Placemark(
         [lat, lon],
         {},
