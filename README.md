@@ -22,13 +22,20 @@ python3 tools/tmb.py mentions       # где упоминания не стал�
 ## Засев из открытых баз
 
 ```bash
-tmb import wikivoyage   # ОКН Тамбова из Викигида (≈506 карточек)
-tmb import wikidata     # персоны и объекты из Викиданных
-tmb import commons      # фото и лицензии из Wikimedia Commons
-tmb import wikipedia    # обзорные статьи и внешние ключи
-tmb streets             # карточки улиц из адресов + ссылки в тексте
-tmb rulers              # правители губернии и епископы из статей Википедии
+tmb import wikivoyage      # ОКН Тамбова из Викигида (≈506 карточек)
+tmb import wikidata        # персоны и объекты из Викиданных
+tmb import commons         # фото и лицензии из Wikimedia Commons
+tmb import wikipedia       # обзорные статьи и внешние ключи
+tmb streets                # карточки улиц из адресов + ссылки в тексте
+tmb rulers                 # правители губернии и епископы из статей Википедии
+tmb import wikipedia-lead  # лиды статей Википедии в карточки с полем `wikipedia`
+tmb import wikidata-facts  # расширенные факты Викиданных (должности, награды, стиль…)
+tmb fill                   # шаблонный лид из frontmatter там, где нет лида из Википедии
+tmb collect                # сводные таблицы: правители, епископы, хронология
+tmb related                # секция «## Связанное» из frontmatter
 ```
+
+`tmb gen` пересобирает служебное и заодно зовёт `collect` и `related`.
 
 Импорт идемпотентен: существующие карточки не перезаписываются, дописываются только
 пустые поля. Скачанное кэшируется в `raw/импорт/` (в git не попадает), поэтому

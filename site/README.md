@@ -32,6 +32,17 @@ site/quartz/
 и целиком перекладывает `tmb/` в `/opt/quartz/quartz/tmb/` (манифест —
 `/opt/quartz/.tmb-sync.json`). Обновление Quartz = скачать заново → `tmb site sync`.
 
+### Правая колонка
+
+Порядок в `quartz.layout.ts` → `right`:
+
+1. `Infobox()` — инфобокс из frontmatter (только у карточек наших классов);
+2. `Map()` — миникарта Leaflet для страниц с полем `координаты` (файлы Leaflet
+   вендорены в `site/static/tmb/leaflet/`, `tmb site sync` кладёт их в
+   `/opt/quartz/quartz/static/`, оттуда — в `/static/tmb/leaflet/` сайта);
+3. оглавление, обратные ссылки;
+4. `Graph()` — граф связей в самом низу колонки.
+
 ### Как добавить фичу
 
 1. **Данные** (таймлайн, срезы, GeoJSON, справочные страницы) — в `tools/tmb.py gen`,
