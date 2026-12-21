@@ -93,6 +93,9 @@ def apply_config() -> None:
         text, count = re.subn(pattern, repl, text, count=1)
         if not count:
             print(f"  предупреждение: не нашёл шаблон {pattern}")
+    # OG-картинки тянут шрифты из сети и валят сборку без интернета — гасим.
+    text = re.sub(r"^(\s*)Plugin\.CustomOgImages\(\),", r"\1// Plugin.CustomOgImages(),", text,
+                  flags=re.M)
     path.write_text(text, encoding="utf-8")
     print("quartz.config.ts поправлен")
 

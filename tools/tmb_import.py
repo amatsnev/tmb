@@ -321,6 +321,17 @@ def short_title(name: str, limit: int = 110) -> str:
     return name[:cut].strip() if cut > 0 else name[:limit]
 
 
+ALIAS_LIMIT = 120
+
+
+def alias_cap(name: str, limit: int = ALIAS_LIMIT) -> str:
+    """Алиас не длиннее limit знаков: длинные имена ломают имена файлов на сайте."""
+    if len(name) <= limit:
+        return name
+    cut = name[:limit].rfind(" ")
+    return (name[:cut] if cut > 20 else name[:limit]).strip()
+
+
 def import_wikivoyage(args) -> int:
     create_source_cards()
     pages = {
@@ -351,7 +362,7 @@ def import_wikivoyage(args) -> int:
             continue
         folder = st.CLASSES[ctype][0]
         title = short_title(name)
-        aliases = [name] if title != name else []
+        aliases = [alias_cap(name)] if title != name else []
         if st.resolve(title, index) is not None:
             addr = clean_markup(p.get("address", ""))
             if addr:

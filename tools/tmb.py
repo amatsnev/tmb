@@ -102,6 +102,9 @@ def _check_card(card: st.Card, problems: list[str]) -> None:
         bad(f"окн «{front['окн']}» должен быть из цифр")
     if "aliases" in front and not isinstance(front["aliases"], list):
         bad("aliases должен быть списком")
+    for alias in (front.get("aliases") or []):
+        if len(str(alias)) > 120:
+            bad(f"алиас длиннее 120 знаков (сломает URL на сайте): «{str(alias)[:60]}…»")
     if not card.body.strip():
         bad("пустое тело карточки")
 

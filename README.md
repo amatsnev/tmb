@@ -14,6 +14,7 @@ python3 tools/tmb.py validate       # проверить frontmatter и имен
 python3 tools/tmb.py links          # битые ссылки (код 1, если есть)
 python3 tools/tmb.py gen            # пересобрать данные/служебное/*
 python3 tools/tmb.py wanted         # очередь «красных» карточек
+python3 tools/tmb.py mentions       # где упоминания не стали ссылками
 ```
 
 Команды доступны и без пути: `ln -s /opt/tmb/tools/tmb.py /usr/local/bin/tmb`.
@@ -21,15 +22,18 @@ python3 tools/tmb.py wanted         # очередь «красных» карт
 ## Засев из открытых баз
 
 ```bash
-python3 tools/tmb.py import wikivoyage   # ОКН Тамбова из Викигида (≈513 карточек)
-python3 tools/tmb.py import wikidata     # персоны и объекты из Викиданных
-python3 tools/tmb.py import commons      # фото и лицензии из Wikimedia Commons
-python3 tools/tmb.py import wikipedia    # обзорные статьи и внешние ключи
+tmb import wikivoyage   # ОКН Тамбова из Викигида (≈506 карточек)
+tmb import wikidata     # персоны и объекты из Викиданных
+tmb import commons      # фото и лицензии из Wikimedia Commons
+tmb import wikipedia    # обзорные статьи и внешние ключи
+tmb streets             # карточки улиц из адресов + ссылки в тексте
+tmb rulers              # правители губернии и епископы из статей Википедии
 ```
 
 Импорт идемпотентен: существующие карточки не перезаписываются, дописываются только
 пустые поля. Скачанное кэшируется в `raw/импорт/` (в git не попадает), поэтому
-повторный запуск работает без сети.
+повторный запуск работает без сети. Викиданные отдают 429 (лимит «1 запрос в минуту» —
+`fetch_json` это переживает, но первый прогон идёт несколько минут).
 
 ## Наполнение из книг
 
@@ -52,10 +56,18 @@ python3 tools/tmb.py claim conflicts                      # спорные ме�
 ## Сайт
 
 ```bash
-python3 tools/tmb.py gen && cd site && npx quartz build
+tmb site init     # скачать Quartz в /opt/quartz, поставить зависимости, поправить конфиг
+tmb site build    # tmb gen + quartz build → site/public/ (≈1500 HTML-страниц)
+tmb site deploy   # в /var/www/tmb + конфиг /etc/nginx/conf.d/tmb.conf (порт 8090)
 ```
 
-Готовая статика — `site/public/`. Раздача — nginx (см. `site/README.md`).
+Проверка после выкладки:
+
+```bash
+curl -sI http://127.0.0.1:8090/ | head -1
+```
+
+Подробности — `site/README.md`.
 
 ## Правила для редактора (человека и LLM)
 
