@@ -9,7 +9,12 @@ tags:
 источник: "[[Викиданные]]"
 даты_жизни: "1999"
 деятельность: футболист
+описание: Russian association football player
 ---
+
+<!-- tmb:lead -->
+Годы жизни: 1999. Род занятий: футболист.[^1]
+<!-- /tmb:lead -->
 
 Персона из Викиданных: Russian association football player.[^1]
 

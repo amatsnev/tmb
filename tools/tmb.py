@@ -24,13 +24,27 @@ def _all_cards():
     return st.iter_cards()
 
 
+def _service_titles() -> set[str]:
+    """Заголовки генерируемых страниц (данные/служебное/*) и главной — ссылки на них не красные."""
+    titles = {"index"}
+    folder = st.DATA / "служебное"
+    if folder.exists():
+        titles |= {p.stem for p in folder.glob("*.md")}
+        titles |= {"служебное/" + p.stem for p in folder.glob("*.md")}
+    return {st.title_key(t) for t in titles} | {st.title_key(t.split("/")[-1]) for t in titles}
+
+
 def _link_report(cards, index):
     """Битые ссылки: список (цель, карточка-источник, строка)."""
+    service = _service_titles()
     broken = []
     for card in cards:
         for target, line in card.links():
-            if st.resolve(target, index) is None:
-                broken.append((target, card, line))
+            if st.resolve(target, index) is not None:
+                continue
+            if st.title_key(target.replace("\\", "/").split("/")[-1]) in service:
+                continue
+            broken.append((target, card, line))
     return broken
 
 
@@ -220,10 +234,28 @@ def _render_stats(cards, index, broken) -> str:
             resolved = st.resolve(target, index)
             if resolved is not None:
                 inbound[resolved.title] += 1
+    big = sum(1 for c in cards if len(c.body) >= 400)
+    wiki_lead = sum(1 for c in cards if "## Из Википедии" in c.body)
+    templ_lead = sum(1 for c in cards if "<!-- tmb:lead -->" in c.body)
+    multi_src = 0
+    for card in cards:
+        sources = set()
+        for _label, text in st.footnote_defs(card.body):
+            for m in st.WIKILINK_RE.finditer(text):
+                sources.add(m.group(1).strip())
+        if len(sources) >= 2:
+            multi_src += 1
     out = [
         f"Карточек: **{len(cards)}**, викиссылок: **{links}**, битых: **{len(broken)}**.",
         f"С источниками: **{with_src}** ({with_src * 100 // max(len(cards), 1)}%), сносок: **{cited}**.",
-        f"С текстом (>200 знаков): **{with_body}**.",
+        "",
+        "## Наполнение",
+        "",
+        f"- с телом ≥400 знаков: **{big}** из {len(cards)}",
+        f"- с лидом из Википедии: **{wiki_lead}**",
+        f"- с шаблонным лидом: **{templ_lead}**",
+        f"- с двумя и более разными источниками: **{multi_src}**",
+        f"- с текстом >200 знаков: **{with_body}**",
         "",
         "| Тип | Карточек |",
         "| --- | --- |",
@@ -288,6 +320,10 @@ def cmd_gen(args) -> int:
     ]
     for path in written:
         print("записано:", path.relative_to(st.ROOT))
+    import tmb_collect
+    tmb_collect.build_all()
+    import tmb_related
+    tmb_related.run()
     return 0
 
 
@@ -405,6 +441,15 @@ def main(argv=None) -> int:
     if cmd in ("streets", "rulers"):
         import tmb_enrich
         return tmb_enrich.cli(argv)
+    if cmd == "collect":
+        import tmb_collect
+        return tmb_collect.main(argv[1:])
+    if cmd == "related":
+        import tmb_related
+        return tmb_related.main(argv[1:])
+    if cmd == "fill":
+        import tmb_fill
+        return tmb_fill.main(argv[1:])
     if cmd == "import":
         import tmb_import
         return tmb_import.cli(argv[1:])
@@ -445,8 +490,11 @@ def main(argv=None) -> int:
     p.set_defaults(func=cmd_mentions)
 
     # Команды, которые разбирают аргументы в своих модулях (см. выше).
-    for name, help_text in (("streets", "карточки улиц из адресов и ссылки на них"),
+    for name, help_text in (("related", "секция «Связанное» из frontmatter"),
+                            ("streets", "карточки улиц из адресов и ссылки на них"),
                             ("rulers", "правители губернии и епископы из статей Википедии"),
+                            ("collect", "сводные таблицы-сборники (должности, хронология)"),
+                            ("fill", "шаблонный лид из полей карточки"),
                             ("import", "засев из открытых баз"),
                             ("src", "реестр источников"),
                             ("ocr", "PDF → текст по страницам"),

@@ -337,3 +337,74 @@ def next_id(prefix: str, used: set[str]) -> str:
 
 def is_auto(text: str) -> bool:
     return text.lstrip().startswith("<!-- tmb:auto")
+
+
+# --- сноски и вставка блоков в тело карточки ----------------------------
+
+FOOTNOTE_DEF_RE = re.compile(r"^\[\^([^\]\s]+)\]:[ \t]*(.*)$", re.M)
+FOOTNOTE_REF_RE = re.compile(r"\[\^([^\]\s]+)\](?!:)")
+LEAD_BLOCK_RE = re.compile(r"^<!-- tmb:lead -->\n?.*?\n?<!-- /tmb:lead -->\n*", re.S | re.M)
+IMAGE_LINE_RE = re.compile(r"^(?:!\[[^\n]*\]\([^\n]*\)\s*\n+)+")
+
+
+def footnote_defs(body: str) -> list[tuple[str, str]]:
+    return [(m.group(1), m.group(2)) for m in FOOTNOTE_DEF_RE.finditer(body)]
+
+
+def footnote_for(body: str, hint: str | None = None) -> str | None:
+    """Метка подходящей сноски: по тексту источника (hint), иначе первая."""
+    defs = footnote_defs(body)
+    if not defs:
+        return None
+    if hint:
+        key = hint.strip().strip("[]").split("|")[0].strip()
+        for label, text in defs:
+            if key and key in text:
+                return label
+    return defs[0][0]
+
+
+def next_footnote_label(body: str) -> str:
+    numbers = [int(label) for label, _ in footnote_defs(body) if label.isdigit()]
+    return str(max(numbers, default=0) + 1)
+
+
+def add_footnote_def(body: str, label: str, text: str) -> str:
+    if re.search(rf"^\[\^{re.escape(label)}\]:", body, re.M):
+        return body
+    line = f"[^{label}]: {text}"
+    if "## Источники" in body:
+        return body.rstrip() + "\n" + line + "\n"
+    return body.rstrip() + "\n\n## Источники\n\n" + line + "\n"
+
+
+def ensure_footnote(body: str, hint: str | None, source_text: str) -> tuple[str, str]:
+    """Вернуть (тело, метка) — при необходимости добавив определение сноски."""
+    label = footnote_for(body, hint)
+    if label:
+        return body, label
+    label = next_footnote_label(body)
+    return add_footnote_def(body, label, source_text), label
+
+
+def insert_after_images(body: str, block: str) -> str:
+    """Вставить блок в начало тела, но после ведущих картинок."""
+    m = IMAGE_LINE_RE.match(body)
+    if m:
+        return body[:m.end()] + block + body[m.end():]
+    return block + body
+
+
+def insert_after_prelude(body: str, block: str) -> str:
+    """Вставить блок после ведущих картинок и блока tmb:lead."""
+    keep = ""
+    tail = body
+    m = IMAGE_LINE_RE.match(tail)
+    if m:
+        keep += tail[:m.end()]
+        tail = tail[m.end():]
+    m = LEAD_BLOCK_RE.match(tail)
+    if m:
+        keep += tail[:m.end()]
+        tail = tail[m.end():]
+    return keep + block + tail

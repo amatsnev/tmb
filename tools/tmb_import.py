@@ -484,6 +484,282 @@ def monument_body(p: dict, ctype: str, front: dict) -> str:
     return body
 
 
+
+# --- лиды статей Википедии ----------------------------------------------
+
+WIKI_LEAD_MARK = "## Из Википедии"
+
+
+def _wiki_lead_params(batch: list[str]) -> dict:
+    return {
+        "action": "query", "format": "json", "prop": "extracts|pageprops",
+        "exintro": 1, "explaintext": 1, "exlimit": "max",
+        "ppprop": "disambiguation", "redirects": 1, "titles": "|".join(batch),
+    }
+
+
+def _resolve_redirect_map(payload: dict, requested: list[str]) -> dict[str, str]:
+    mapping = {title: title for title in requested}
+    query = payload.get("query", {})
+    for entry in query.get("normalized", []):
+        for key, value in list(mapping.items()):
+            if value == entry["from"]:
+                mapping[key] = entry["to"]
+        mapping.setdefault(entry["from"], entry["to"])
+    for entry in query.get("redirects", []):
+        for key, value in list(mapping.items()):
+            if value == entry["from"]:
+                mapping[key] = entry["to"]
+        mapping.setdefault(entry["from"], entry["to"])
+    return mapping
+
+
+def import_wikipedia_lead(args) -> int:
+    """Лид статьи Русской Википедии в карточки с полем `wikipedia`."""
+    import hashlib
+
+    cards = st.iter_cards()
+    todo = [c for c in cards if c.front.get("wikipedia") and WIKI_LEAD_MARK not in c.body]
+    if not todo:
+        print("wikipedia-lead: нечего делать (у всех карточек с полем wikipedia лид уже есть)")
+        return 0
+    titles = sorted({str(c.front["wikipedia"]) for c in todo})
+    print(f"wikipedia-lead: карточек {len(todo)}, уникальных статей {len(titles)}")
+    found: dict[str, tuple[str, str]] = {}
+    empty = disambig = missing = 0
+    for start in range(0, len(titles), 20):
+        batch = titles[start:start + 20]
+        key = hashlib.md5("|".join(batch).encode("utf-8")).hexdigest()[:10]
+        data = urllib.parse.urlencode(_wiki_lead_params(batch)).encode("utf-8")
+        payload = fetch_json(RUWIKI_API, f"wikipedia-lead/{key}.json", data=data,
+                             headers={"Content-Type": "application/x-www-form-urlencoded"},
+                             pause=0.5)
+        mapping = _resolve_redirect_map(payload, batch)
+        by_title = {page.get("title"): page for page in
+                    payload.get("query", {}).get("pages", {}).values()}
+        for title in batch:
+            final = mapping.get(title, title)
+            page = by_title.get(final)
+            if page is None or "missing" in page:
+                missing += 1
+                continue
+            if "disambiguation" in (page.get("pageprops") or {}):
+                disambig += 1
+                continue
+            extract = (page.get("extract") or "").strip()
+            if not extract:
+                empty += 1
+                continue
+            found[title] = (extract, final or title)
+        print(f"  пакет {start // 20 + 1}/{(len(titles) + 19) // 20}: лидов {len(found)}", flush=True)
+
+    written = 0
+    for card in todo:
+        hit = found.get(str(card.front["wikipedia"]))
+        if not hit:
+            continue
+        extract, article = hit
+        body = card.body
+        ref = None
+        for label, text in st.footnote_defs(body):
+            if article in text:
+                ref = label
+                break
+        if ref is None:
+            ref = st.next_footnote_label(body)
+            body = st.add_footnote_def(
+                body, ref, f"[[{SOURCE_TITLES['wikipedia']}]], статья «{article}».")
+        quote = "\n".join("> " + line for line in extract.splitlines() if line.strip())
+        block = f"{WIKI_LEAD_MARK}\n\n{quote}[^{ref}]\n\n"
+        card.body = st.insert_after_prelude(body, block)
+        card.front["updated"] = st.today()
+        card.path.write_text(st.render(st._ordered(card.front), card.body), encoding="utf-8")
+        written += 1
+    print(f"wikipedia-lead: записано лидов {written} (пусто {empty}, дизамбиг {disambig}, "
+          f"нет статьи {missing})")
+    return 0
+
+
+# --- расширенные факты Викиданных ---------------------------------------
+
+WIKIDATA_API = "https://www.wikidata.org/w/api.php"
+
+WD_FACT_PROPS = {
+    "P39": "должности", "P106": "деятельность", "P119": "погребение",
+    "P166": "награды", "P69": "образование", "P84": "архитектор",
+    "P149": "стиль", "P170": "автор", "P1435": "охрана",
+}
+
+
+def _wd_entities(qids: list[str], cache_name: str) -> dict:
+    url = WIKIDATA_API + "?" + urllib.parse.urlencode({
+        "action": "wbgetentities", "format": "json", "ids": "|".join(qids),
+        "props": "claims|descriptions", "languages": "ru|en"})
+    return fetch_json(url, cache_name, pause=0.4)
+
+
+def _wd_labels(qids: set[str]) -> dict[str, str]:
+    import hashlib
+
+    out: dict[str, str] = {}
+    ids = sorted(qids)
+    for start in range(0, len(ids), 50):
+        batch = ids[start:start + 50]
+        key = hashlib.md5("|".join(batch).encode("utf-8")).hexdigest()[:10]
+        url = WIKIDATA_API + "?" + urllib.parse.urlencode({
+            "action": "wbgetentities", "format": "json", "ids": "|".join(batch),
+            "props": "labels", "languages": "ru|en"})
+        payload = fetch_json(url, f"wikidata/labels-{key}.json", pause=0.4)
+        for qid, entity in (payload.get("entities") or {}).items():
+            labels = entity.get("labels") or {}
+            for lang in ("ru", "en"):
+                if lang in labels:
+                    out[qid] = labels[lang]["value"]
+                    break
+    return out
+
+
+def _wd_time(snak: dict) -> str | None:
+    try:
+        raw = snak["datavalue"]["value"]["time"]
+    except (KeyError, TypeError):
+        return None
+    m = re.match(r"^([+-])(\d{4})", str(raw))
+    if not m or m.group(1) == "-":
+        return None
+    year = int(m.group(2))
+    return str(year) if year >= 1000 else None
+
+
+def _wd_item_ids(claims: list[dict]) -> list[str]:
+    out = []
+    for claim in claims:
+        try:
+            value = claim["mainsnak"]["datavalue"]["value"]
+            if isinstance(value, dict) and value.get("id"):
+                out.append(value["id"])
+        except (KeyError, TypeError):
+            continue
+    return out
+
+
+def import_wikidata_facts(args) -> int:
+    """Добрать свойства Викиданных: должности, награды, стиль, сайт и прочее."""
+    cards = st.iter_cards()
+    by_qid: dict[str, list[st.Card]] = {}
+    for card in cards:
+        qid = str(card.front.get("wikidata") or "")
+        if qid.startswith("Q"):
+            by_qid.setdefault(qid, []).append(card)
+    qids = sorted(by_qid)
+    print(f"wikidata-facts: карточек с wikidata {sum(len(v) for v in by_qid.values())}, "
+          f"QID {len(qids)}")
+    entities: dict[str, dict] = {}
+    import hashlib
+
+    for start in range(0, len(qids), 50):
+        batch = qids[start:start + 50]
+        key = hashlib.md5("|".join(batch).encode("utf-8")).hexdigest()[:10]
+        payload = _wd_entities(batch, f"wikidata/facts-{key}.json")
+        entities.update(payload.get("entities") or {})
+        print(f"  пакет {start // 50 + 1}/{(len(qids) + 49) // 50}", flush=True)
+
+    # какие метки понадобятся
+    referenced: set[str] = set()
+    for entity in entities.values():
+        claims = entity.get("claims") or {}
+        for prop in WD_FACT_PROPS:
+            referenced.update(_wd_item_ids(claims.get(prop, [])))
+    labels = _wd_labels(referenced) if referenced else {}
+    print(f"  меток получено: {len(labels)} из {len(referenced)}")
+
+    updated = 0
+    for qid, cards in by_qid.items():
+        entity = entities.get(qid)
+        if not entity:
+            continue
+        claims = entity.get("claims") or {}
+        for card in cards:
+            front = card.front
+            changed = False
+
+            # описание (ru)
+            if not front.get("описание"):
+                descs = entity.get("descriptions") or {}
+                desc = (descs.get("ru") or descs.get("en") or {}).get("value")
+                if desc:
+                    front["описание"] = desc
+                    changed = True
+
+            # должности (P39) с годами
+            positions = []
+            for claim in claims.get("P39", []):
+                ids = _wd_item_ids([claim])
+                if not ids:
+                    continue
+                name = labels.get(ids[0])
+                if not name:
+                    continue
+                quals = claim.get("qualifiers") or {}
+                start_year = _wd_time((quals.get("P580") or [{}])[0]) if quals.get("P580") else None
+                end_year = _wd_time((quals.get("P582") or [{}])[0]) if quals.get("P582") else None
+                if start_year and end_year and start_year != end_year:
+                    span = f"{start_year}/{end_year}"
+                elif start_year:
+                    span = start_year
+                else:
+                    span = ""
+                positions.append(f"{name} ({span})" if span else name)
+            if positions and front.get("должности") != positions:
+                front["должности"] = positions
+                changed = True
+
+            for prop, field in (("P106", "деятельность"), ("P119", "погребение_текстом"),
+                                ("P149", "стиль"), ("P1435", "охрана_текстом")):
+                if front.get(field):
+                    continue
+                names = [labels[i] for i in _wd_item_ids(claims.get(prop, [])) if i in labels]
+                if names:
+                    front[field] = "; ".join(dict.fromkeys(names))
+                    changed = True
+
+            for prop, field in (("P166", "награды"), ("P69", "образование")):
+                names = [labels[i] for i in _wd_item_ids(claims.get(prop, [])) if i in labels]
+                names = list(dict.fromkeys(names))
+                if names and front.get(field) != names:
+                    front[field] = names
+                    changed = True
+
+            # дата основания (P571)
+            if not front.get("основано"):
+                for claim in claims.get("P571", []):
+                    year = _wd_time(claim.get("mainsnak", {}))
+                    if year:
+                        front["основано"] = year
+                        changed = True
+                        break
+
+            # официальный сайт (P856)
+            if not front.get("сайт"):
+                for claim in claims.get("P856", []):
+                    try:
+                        url = claim["mainsnak"]["datavalue"]["value"]
+                    except (KeyError, TypeError):
+                        continue
+                    if isinstance(url, str) and url.startswith("http"):
+                        front["сайт"] = url
+                        changed = True
+                        break
+
+            if changed:
+                card.front["updated"] = st.today()
+                card.path.write_text(st.render(st._ordered(card.front), card.body),
+                                     encoding="utf-8")
+                updated += 1
+    print(f"wikidata-facts: обновлено карточек {updated}")
+    return 0
+
+
 def cli(rest: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="tmb import")
     sub = parser.add_subparsers(dest="what", required=True)
@@ -492,6 +768,8 @@ def cli(rest: list[str]) -> int:
         ("wikidata", import_wikidata, "персоны и объекты из Викиданных"),
         ("commons", import_commons, "фото и лицензии из Викисклада"),
         ("wikipedia", import_wikipedia, "обзорные статьи Википедии"),
+        ("wikipedia-lead", import_wikipedia_lead, "лиды статей Википедии в карточки"),
+        ("wikidata-facts", import_wikidata_facts, "расширенные факты Викиданных"),
     ):
         p = sub.add_parser(name, help=help_text)
         p.set_defaults(func=func)
