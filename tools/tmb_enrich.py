@@ -121,6 +121,16 @@ def parse_person_cell(cell: str) -> tuple[str, str, str | None]:
     return re.sub(r"\s*,\s*", " ", display).strip(), "", None
 
 
+ROLE_VALUES = {
+    "генерал-губернатор",
+    "правитель наместничества",
+    "губернатор",
+    "губернский предводитель дворянства",
+    "вице-губернатор",
+    "епископ Тамбовский",
+}
+
+
 def rulers_from_gubernia(wikitext: str) -> list[tuple[str, str, str | None, str, str | None]]:
     """Из статьи «Тамбовская губерния»: (имя, alias, статья, должность, годы)."""
     roles = {
@@ -132,7 +142,7 @@ def rulers_from_gubernia(wikitext: str) -> list[tuple[str, str, str | None, str,
     }
     out = []
     for heading, role in roles.items():
-        m = re.search(rf"^===\s*{re.escape(heading)}\s*===\s*$(.*?)(?=^==[^=]|\Z)",
+        m = re.search(rf"^===\s*{re.escape(heading)}\s*===\s*$(.*?)(?=^={{2,3}}[^=]|\Z)",
                       wikitext, flags=re.M | re.S)
         if not m:
             continue
@@ -148,7 +158,7 @@ def rulers_from_gubernia(wikitext: str) -> list[tuple[str, str, str | None, str,
 
 
 def rulers_from_eparchy(wikitext: str) -> list[tuple[str, str, str | None, str, str | None]]:
-    m = re.search(r"^==\s*Епископы\s*==\s*$(.*?)(?=^==[^=]|\Z)", wikitext, flags=re.M | re.S)
+    m = re.search(r"^==\s*Епископы\s*==\s*$(.*?)(?=^={2,3}[^=]|\Z)", wikitext, flags=re.M | re.S)
     out = []
     if not m:
         return out
@@ -189,6 +199,7 @@ def cmd_rulers(args) -> int:
         rows = rulers_from_gubernia(wikitext) if i == 1 else rulers_from_eparchy(wikitext)
         tasks.append((holder, rows))
     created = linked = red = 0
+    seen_roles: set[str] = set()
     for holder, rows in tasks:
         section = ["## Руководители" if holder is gubernia else "## Епископы", ""]
         groups: dict[str, list[str]] = collections.OrderedDict()
@@ -197,6 +208,27 @@ def cmd_rulers(args) -> int:
             line = f"- [[{canonical}]]" + (f" — {span}" if span else "")
             groups.setdefault(role, []).append((canonical, line))
             if args.dry_run:
+                continue
+            existing = st.resolve(canonical, index)
+            if existing is not None:
+                changed = False
+                if existing.type == "персона" and existing.front.get("должность") != role \
+                        and canonical not in seen_roles:
+                    existing.front["должность"] = role
+                    tags = [x for x in (existing.front.get("tags") or []) if x not in ROLE_VALUES]
+                    if role not in tags:
+                        tags.append(role)
+                    existing.front["tags"] = tags
+                    changed = True
+                if span and existing.front.get("годы_в_должности") != span:
+                    existing.front["годы_в_должности"] = span
+                    changed = True
+                if changed:
+                    existing.front["updated"] = st.today()
+                    existing.path.write_text(
+                        st.render(st._ordered(existing.front), existing.body), encoding="utf-8")
+                seen_roles.add(canonical)
+                linked += 1
                 continue
             if st.resolve(canonical, index) is None:
                 if article is None:
@@ -223,8 +255,12 @@ def cmd_rulers(args) -> int:
                         index.setdefault(st.title_key(alias), card)
             else:
                 linked += 1
-        for role, items in groups.items():
-            section += [f"### {role.capitalize()}", ""] + [line for _, line in items] + [""]
+        pointer = ("Правители Тамбовской губернии" if holder is gubernia
+                   else "Епископы Тамбовской епархии")
+        section = ["## Руководители" if holder is gubernia else "## Епископы", "",
+                   f"Сводная таблица по годам и должностям — [[{pointer}]] "
+                   f"(записей: {len(rows)}). Отдельные карточки — в разделе "
+                   f"[[служебное/Каталог#Персона|Персоны]].", ""]
         if args.dry_run:
             print(f"{holder.title}: строк {len(rows)}")
             continue
