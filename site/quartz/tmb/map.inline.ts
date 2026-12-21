@@ -209,4 +209,91 @@ function initMaps() {
   }
 }
 
+// --- панорама рядом с объектом ------------------------------------------------
+// Кнопка «Панорама рядом» стоит под картой (в самом окне карты она мелкая).
+// Клик — один вызов ymaps.panorama.locate (на бесплатном тарифе их 100 в сутки),
+// найденная панорама открывается в большом модальном плеере.
+
+function openPanorama(player: any, overlay: HTMLElement) {
+  try {
+    player.destroy()
+  } catch (e) {
+    /* уже закрыт */
+  }
+  overlay.remove()
+}
+
+function showPanorama(ymaps: any, panorama: any): void {
+  const overlay = document.createElement("div")
+  overlay.className = "tmb-pano"
+  overlay.innerHTML =
+    '<div class="tmb-pano-box">' +
+    '<button class="tmb-pano-close" type="button" aria-label="Закрыть">×</button>' +
+    '<div class="tmb-pano-canvas"></div>' +
+    "</div>"
+  document.body.appendChild(overlay)
+  const canvas = overlay.querySelector(".tmb-pano-canvas") as HTMLElement
+  const player = new ymaps.panorama.Player(canvas, panorama, {
+    controls: ["zoomControl", "fullscreenControl"],
+  })
+  const close = () => openPanorama(player, overlay)
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") close()
+  }
+  overlay.querySelector(".tmb-pano-close")?.addEventListener("click", close)
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) close()
+  })
+  document.addEventListener("keydown", onKey)
+  window.addCleanup?.(() => {
+    document.removeEventListener("keydown", onKey)
+    close()
+  })
+}
+
+function openPanoramaNear(node: HTMLElement, button: HTMLElement): void {
+  if (button.dataset.busy) return
+  const lat = Number(node.dataset.lat)
+  const lon = Number(node.dataset.lon)
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return
+  const original = button.textContent || "Панорама рядом"
+  button.dataset.busy = "1"
+  button.textContent = "Ищем панораму…"
+  loadYandex()
+    .then((ymaps: any) =>
+      ymaps.panorama.locate([lat, lon]).then((panoramas: any[]) => ({ ymaps, panoramas })),
+    )
+    .then(({ ymaps, panoramas }) => {
+      delete button.dataset.busy
+      button.textContent = original
+      if (!panoramas || panoramas.length === 0) {
+        button.textContent = "Панорамы рядом нет"
+        setTimeout(() => {
+          button.textContent = original
+        }, 3500)
+        return
+      }
+      showPanorama(ymaps, panoramas[0])
+    })
+    .catch((err: unknown) => {
+      delete button.dataset.busy
+      button.textContent = "Панорама недоступна"
+      setTimeout(() => {
+        button.textContent = original
+      }, 3500)
+      console.warn("[tmb] панорама не открылась:", err)
+    })
+}
+
+document.addEventListener("click", (ev) => {
+  const target = ev.target as HTMLElement | null
+  const button = target?.closest?.(".tmb-map-panorama") as HTMLElement | null
+  if (!button) return
+  const node = button.closest(".tmb-map") as HTMLElement | null
+  if (!node) return
+  ev.preventDefault()
+  openPanoramaNear(node, button)
+})
+
 document.addEventListener("nav", initMaps)
+

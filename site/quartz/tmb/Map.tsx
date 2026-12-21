@@ -34,9 +34,16 @@ const Map: QuartzComponent = (props: QuartzComponentProps) => {
       data-provider={MAP_PROVIDER}
     >
       <div class="tmb-map-canvas"></div>
-      <a class="tmb-map-link external" target="_blank" rel="noopener" href={externalHref}>
-        {externalLabel}
-      </a>
+      <div class="tmb-map-actions">
+        <a class="tmb-map-link external" target="_blank" rel="noopener" href={externalHref}>
+          {externalLabel}
+        </a>
+        {MAP_PROVIDER === "yandex" && (
+          <button class="tmb-map-panorama" type="button">
+            Панорама рядом
+          </button>
+        )}
+      </div>
     </div>
   )
 }
