@@ -412,3 +412,22 @@ def insert_after_prelude(body: str, block: str) -> str:
         keep += tail[:m.end()]
         tail = tail[m.end():]
     return keep + block + tail
+
+
+# --- ссылки на внешние источники ----------------------------------------
+
+def wikidata_url(qid: str) -> str:
+    return f"https://www.wikidata.org/wiki/{qid.strip()}"
+
+
+def wiki_url(article: str) -> str:
+    import urllib.parse
+    return "https://ru.wikipedia.org/wiki/" + urllib.parse.quote(article.strip().replace(" ", "_"))
+
+
+def sobory_url(sid: str) -> str:
+    return f"https://sobory.ru/article/?object={str(sid).strip()}"
+
+
+def md_link(label: str, url: str) -> str:
+    return f"[{label}]({url})"

@@ -17,6 +17,7 @@ wikidata: Q106663790
 tags:
   - здание
   - ОКН
+  - здание/Носовская
 фото: "https://commons.wikimedia.org/wiki/Special:FilePath/Leninskiy%20rayon%2C%20Tambov%2C%20Tambovskaya%20oblast%27%2C%20Russia%20-%20panoramio%20%2844%29.jpg"
 лицензия: CC BY-SA 3.0
 автор_фото: Anatoly Dushin

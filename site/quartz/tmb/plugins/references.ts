@@ -31,13 +31,22 @@ export const TmbReferences: QuartzTransformerPlugin = () => {
               const id = node.properties?.id
               if (node.tagName !== "li" || typeof id !== "string") return
               if (!id.startsWith("user-content-fn-")) return
-              let found: { href: string; label: string } | null = null
+              // предпочитаем внешнюю ссылку (Википедия, Викиданные, Соборы.ру) —
+              // на неё и должен вести клик по сноске; если внешней нет, берём внутреннюю
+              let external: { href: string; label: string } | null = null
+              let internal: { href: string; label: string } | null = null
               visit(node, "element", (child: Element) => {
-                if (found || child.tagName !== "a") return
+                if (child.tagName !== "a") return
                 const href = child.properties?.href
                 if (typeof href !== "string" || href.startsWith("#")) return
-                found = { href, label: toText(child) }
+                const item = { href, label: toText(child) }
+                if (/^https?:\/\//.test(href)) {
+                  if (!external) external = item
+                } else if (!internal) {
+                  internal = item
+                }
               })
+              const found = external ?? internal
               if (found) sourceByFn.set(id, found)
             })
 

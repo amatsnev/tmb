@@ -20,7 +20,7 @@ tags:
 ![Faustyna Morzycka](https://commons.wikimedia.org/wiki/Special:FilePath/Faustyna-morzycka.jpg)
 
 <!-- tmb:lead -->
-Годы жизни: 1864/1910. Род занятий: революционер.[^1]
+Годы жизни: 1864-1910. Род занятий: революционер.[^1]
 <!-- /tmb:lead -->
 
 Персона из Викиданных.[^1]
@@ -32,4 +32,4 @@ tags:
 <!-- /tmb:auto:связанное -->
 ## Источники
 
-[^1]: [[Викиданные]], Q9258209.
+[^1]: [Викиданные: Q9258209](https://www.wikidata.org/wiki/Q9258209).

@@ -245,7 +245,7 @@ def cmd_rulers(args) -> int:
                 body = (f"{role.capitalize()} Тамбовской земли"
                         + (f", {span}" if span else "")
                         + f"[^1].\n\n## Источники\n\n"
-                          f"[^1]: [[Русская Википедия]], статья «{holder.title}».\n")
+                          f"[^1]: {st.md_link(f'Русская Википедия: {holder.title}', st.wiki_url(holder.title))}.\n")
                 path, status = st.write_card("персоны", canonical, front, body)
                 if status == "создано":
                     created += 1

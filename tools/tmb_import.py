@@ -569,7 +569,8 @@ def import_wikipedia_lead(args) -> int:
         if ref is None:
             ref = st.next_footnote_label(body)
             body = st.add_footnote_def(
-                body, ref, f"[[{SOURCE_TITLES['wikipedia']}]], статья «{article}».")
+                body, ref,
+                st.md_link(f"Русская Википедия: {article}", st.wiki_url(article)) + ".")
         quote = "\n".join("> " + line for line in extract.splitlines() if line.strip())
         block = f"{WIKI_LEAD_MARK}\n\n{quote}[^{ref}]\n\n"
         card.body = st.insert_after_prelude(body, block)
@@ -878,7 +879,8 @@ def import_sobory(args) -> int:
         if descr:
             body = card.body
             ref = st.next_footnote_label(body)
-            body = st.add_footnote_def(body, ref, f"[[{src_title}]], карточка объекта {sid}.")
+            body = st.add_footnote_def(
+                body, ref, st.md_link(f"Соборы.ру: карточка объекта {sid}", st.sobory_url(sid)) + ".")
             quote = "\n".join("> " + line for line in [descr] if line.strip())
             block = (f"## Соборы.ру\n\n{quote}[^{ref}]\n\n")
             card.body = st.insert_after_prelude(body, block)
@@ -1046,7 +1048,8 @@ def import_wikidata(args) -> int:
         descr = _binding(row, "pDescription")
         body = "Персона из Викиданных"
         body += (f": {descr}." if descr else ".")
-        body += f"[^1]\n\n## Источники\n\n[^1]: [[{src}]], {qid}.\n"
+        body += f"[^1]\n\n## Источники\n\n[^1]: {{}}.\n".format(
+            st.md_link(f"Викиданные: {qid}", st.wikidata_url(qid)))
         path, status = st.write_card("персоны", title, front, body, merge=True, protect_body=True)
         if status == "создано":
             made += 1
@@ -1099,7 +1102,8 @@ def import_wikidata(args) -> int:
             front["фото_файл"] = photo
         body = f"{ctype.capitalize()} из Викиданных"
         body += (f": {descr}." if descr else ".")
-        body += f"[^1]\n\n## Источники\n\n[^1]: [[{src}]], {qid}.\n"
+        body += f"[^1]\n\n## Источники\n\n[^1]: {{}}.\n".format(
+            st.md_link(f"Викиданные: {qid}", st.wikidata_url(qid)))
         path, status = st.write_card(folder, title, front, body, merge=True, protect_body=True)
         if status == "создано":
             made += 1
@@ -1276,7 +1280,8 @@ def import_wikipedia(args) -> int:
         body = [f"Обзорная статья Русской Википедии «{article}». Разделы ниже — план наполнения "
                 "карточки из источников.[^1]", "", "## Разделы статьи", ""]
         body += outline or ["- (разделов нет)"]
-        body += ["", "## Источники", "", f"[^1]: [[{src}]], статья «{article}»."]
+        body += ["", "## Источники", "",
+                 f"[^1]: {st.md_link(f'Русская Википедия: {article}', st.wiki_url(article))}."]
         path, status = st.write_card(folder, title, front, "\n".join(body) + "\n", merge=True)
         print(f"  {status}: {path.relative_to(st.ROOT)}")
         card = st.read_card(path)

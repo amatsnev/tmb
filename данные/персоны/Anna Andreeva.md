@@ -21,11 +21,11 @@ tags:
 ![Anna Andreeva](https://commons.wikimedia.org/wiki/Special:FilePath/Andreeva%20%28Prasolova%29%20Anna%20soviet%20textile%20artist.jpg)
 
 <!-- tmb:lead -->
-Годы жизни: 1917/2009. Род занятий: дизайнер; художник по текстилю; художник.[^1]
+Russian textile designer (1917–2009). Годы жизни: 1917-2009. Род занятий: дизайнер; художник по текстилю; художник.[^1]
 <!-- /tmb:lead -->
 
 Персона из Викиданных: Russian textile designer (1917–2009).[^1]
 
 ## Источники
 
-[^1]: [[Викиданные]], Q56253578.
+[^1]: [Викиданные: Q56253578](https://www.wikidata.org/wiki/Q56253578).

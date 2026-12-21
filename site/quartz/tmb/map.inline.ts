@@ -1,5 +1,10 @@
 // Мини-карта в боковой колонке: подтягивает Leaflet из локальных ассетов
 // (/static/tmb/leaflet/) и рисует маркер по координатам из frontmatter.
+//
+// Важно: Quartz при SPA-переходе удаляет из <head> всё без data-persist, поэтому
+// наш <link> на leaflet.css и <script> помечаем data-persist — иначе после перехода
+// скрипт Leaflet уже в window, а стилей нет: панели тайлов перестают быть absolute
+// и карта «уезжает» поверх текста.
 
 declare global {
   interface Window {
@@ -7,27 +12,41 @@ declare global {
   }
 }
 
+function absUrl(rel: string): string {
+  return new URL(rel, document.baseURI).href
+}
+
+function ensureLeafletCss(assets: string): void {
+  const cssId = "tmb-leaflet-css"
+  const existing = document.getElementById(cssId) as HTMLLinkElement | null
+  const href = absUrl(assets + "leaflet.css")
+  if (existing) {
+    if (existing.href !== href) existing.href = href
+    return
+  }
+  const link = document.createElement("link")
+  link.id = cssId
+  link.rel = "stylesheet"
+  link.href = href
+  link.dataset.persist = ""
+  document.head.appendChild(link)
+}
+
 function loadLeaflet(assets: string): Promise<any> {
+  ensureLeafletCss(assets)
+  const have = (window as any).L
+  if (have) return Promise.resolve(have)
   if (window.__tmbLeaflet) return window.__tmbLeaflet
   window.__tmbLeaflet = new Promise((resolve, reject) => {
-    const cssId = "tmb-leaflet-css"
-    if (!document.getElementById(cssId)) {
-      const link = document.createElement("link")
-      link.id = cssId
-      link.rel = "stylesheet"
-      link.href = assets + "leaflet.css"
-      document.head.appendChild(link)
-    }
-    const have = (window as any).L
-    if (have) {
-      resolve(have)
-      return
-    }
     const script = document.createElement("script")
     script.id = "tmb-leaflet-js"
-    script.src = assets + "leaflet.js"
+    script.src = absUrl(assets + "leaflet.js")
+    script.dataset.persist = ""
     script.onload = () => resolve((window as any).L)
-    script.onerror = () => reject(new Error("leaflet не загрузился: " + script.src))
+    script.onerror = () => {
+      window.__tmbLeaflet = undefined
+      reject(new Error("leaflet не загрузился: " + script.src))
+    }
     document.head.appendChild(script)
   })
   return window.__tmbLeaflet
