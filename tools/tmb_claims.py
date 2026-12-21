@@ -164,8 +164,10 @@ def cmd_ocr(rest: list[str]) -> int:
                   f"или положите raw/{args.slug}/source.pdf")
             return 1
         src_file = found[0]
+    if src_file.suffix.lower() in (".txt", ".md"):
+        return _text_pages(args, card, src_file, workdir)
     if src_file.suffix.lower() != ".pdf":
-        print(f"пока поддержан только PDF, а тут {src_file.suffix}")
+        print(f"поддержаны PDF и TXT, а тут {src_file.suffix}")
         return 1
     try:
         import fitz  # PyMuPDF
@@ -212,6 +214,57 @@ def cmd_ocr(rest: list[str]) -> int:
           f"знаков {info['знаков']} → {text_dir.relative_to(st.ROOT)}")
     return 0
 
+
+
+
+def _text_pages(args, card: st.Card, src_file: Path, workdir: Path, page_size: int = 3500) -> int:
+    """Разбить готовый текст (archive.org djvu.txt и т. п.) на условные «страницы».
+
+    Пагинации исходника в djvu.txt нет, поэтому страницы нарезаны по объёму —
+    в pages.json это помечено (`пагинация: по объёму`), цитировать лучше по названию
+    главы/фрагмента, а не по номеру страницы.
+    """
+    text = src_file.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
+    lines = text.split("\n")
+    pages: list[list[str]] = []
+    current: list[str] = []
+    size = 0
+    for line in lines:
+        current.append(line)
+        size += len(line) + 1
+        if size >= page_size:
+            pages.append(current)
+            current, size = [], 0
+    if current:
+        pages.append(current)
+    text_dir = workdir / "text"
+    text_dir.mkdir(parents=True, exist_ok=True)
+    for old in text_dir.glob("p-*.txt"):
+        old.unlink()
+    meta = []
+    for number, chunk in enumerate(pages, start=1):
+        body = "\n".join(chunk).strip()
+        (text_dir / f"p-{number:03d}.txt").write_text(body, encoding="utf-8")
+        meta.append({"стр": number, "знаков": len(body), "ocr": False})
+    info = {
+        "файл": str(src_file.relative_to(st.ROOT)),
+        "страниц": len(meta),
+        "страниц_ocr": 0,
+        "знаков": sum(m["знаков"] for m in meta),
+        "пагинация": "по объёму (в исходном тексте номеров страниц нет)",
+        "страницы": meta,
+        "обработано": st.today(),
+    }
+    (workdir / "pages.json").write_text(json.dumps(info, ensure_ascii=False, indent=1),
+                                        encoding="utf-8")
+    st.write_card("источники", card.title, {
+        "статус_обработки": "текст готов",
+        "обработано_страниц": info["страниц"],
+        "знаков": info["знаков"],
+    }, "", merge=True, protect_body=True)
+    print(f"{args.slug}: условных страниц {info['страниц']}, знаков {info['знаков']} "
+          f"→ {text_dir.relative_to(st.ROOT)}")
+    return 0
 
 def cmd_chunks(rest: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="tmb chunks")

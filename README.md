@@ -30,6 +30,7 @@ tmb streets                # карточки улиц из адресов + с�
 tmb rulers                 # правители губернии и епископы из статей Википедии
 tmb import wikipedia-lead  # лиды статей Википедии в карточки с полем `wikipedia`
 tmb import wikidata-facts  # расширенные факты Викиданных (должности, награды, стиль…)
+tmb import sobory          # описания храмов с sobory.ru (по полю sobory из Викигида)
 tmb fill                   # шаблонный лид из frontmatter там, где нет лида из Википедии
 tmb collect                # сводные таблицы: правители, епископы, хронология
 tmb related                # секция «## Связанное» из frontmatter
@@ -47,11 +48,17 @@ tmb related                # секция «## Связанное» из frontma
 ```bash
 python3 tools/tmb.py src list                             # реестр источников
 python3 tools/tmb.py src add "Тамбовская энциклопедия" --автор "…" --год 2004 --файл raw/tambov-enc/…
-python3 tools/tmb.py ocr tambovskaya-entsiklopediya       # PDF → текст по страницам raw/<слаг>/text/
+python3 tools/tmb.py ocr tambovskaya-entsiklopediya       # PDF (или TXT из archive.org) → raw/<слаг>/text/
 python3 tools/tmb.py chunks tambovskaya-entsiklopediya --pages 40-80
 python3 tools/tmb.py claim add --файл извлечения/…jsonl   # принять кандидатов в реестр
 python3 tools/tmb.py claim conflicts                      # спорные места
 ```
+
+Готовый текст берём и с archive.org: `advancedsearch.php?q=title:(Тамбов*)` → файл
+`<id>_djvu.txt` (OCR) → `raw/<слаг>/source.txt` → `tmb ocr <слаг>` нарежет его на условные
+страницы (`pages.json`: `пагинация: по объёму`, номеров страниц в djvu.txt нет).
+Первый так обработанный источник — «Историко-статистическое описание Тамбовского
+Вознесенского женского монастыря» (1883): 55 условных страниц, 192 692 знака, 7 утверждений.
 
 Кандидат-утверждение (строка JSONL в `извлечения/<слаг>.jsonl`):
 
