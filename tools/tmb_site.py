@@ -152,6 +152,7 @@ NGINX_CONF = """server {{
 
     location / {{
         try_files $uri $uri/ $uri.html =404;
+        add_header Cache-Control "no-cache";
     }}
 
     error_page 404 /404.html;
@@ -176,6 +177,37 @@ NGINX_CONF = """server {{
 """
 
 
+ASSET_VER_RE = re.compile(r'(href|src)="([^"]*?)(index\.css|prescript\.js|postscript\.js)"')
+
+
+def _version_assets(dep: Path) -> int:
+    """Дописать ?v=<хеш сборки> к index.css и скриптам Quartz во всех HTML.
+
+    У этих файлов нет хеша в имени, а браузеры держат их в кеше — после пересборки
+    могла оставаться старая версия стилей/скриптов. Хеш меняется при любой правке
+    ассетов, поэтому новая сборка сама «пробивает» кеш. Возвращает число страниц.
+    """
+    import hashlib
+
+    hashes = []
+    for name in ("index.css", "prescript.js", "postscript.js"):
+        path = dep / name
+        if path.exists():
+            hashes.append(hashlib.md5(path.read_bytes()).hexdigest())
+    build_id = hashlib.md5("".join(hashes).encode()).hexdigest()[:8] if hashes else ""
+    if not build_id:
+        return 0
+    patched = 0
+    for html in dep.rglob("*.html"):
+        text = html.read_text(encoding="utf-8")
+        new = ASSET_VER_RE.sub(lambda m: f'{m.group(1)}="{m.group(2)}{m.group(3)}?v={build_id}"', text)
+        if new != text:
+            html.write_text(new, encoding="utf-8")
+            patched += 1
+    print(f"ассеты помечены версией {build_id}: страниц {patched}")
+    return patched
+
+
 def cmd_deploy(args) -> int:
     if not (PUBLIC / "index.html").exists():
         print("нет site/public/index.html — сначала `tmb site build`")
@@ -184,6 +216,7 @@ def cmd_deploy(args) -> int:
     if DEPLOY_DIR.exists():
         shutil.rmtree(DEPLOY_DIR)
     shutil.copytree(PUBLIC, DEPLOY_DIR)
+    _version_assets(DEPLOY_DIR)
     conf_dir = Path("/etc/nginx/conf.d")
     conf_dir.mkdir(parents=True, exist_ok=True)
     conf = conf_dir / "tmb.conf"
