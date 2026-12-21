@@ -78,9 +78,10 @@ SYNC_MANIFEST = QUARTZ_DIR / ".tmb-sync.json"
 def cmd_sync(args=None) -> int:
     """Разложить наш слой (`site/quartz/`) в /opt/quartz.
 
-    В репозитории — свои quartz.config.ts, quartz.layout.ts и пакет quartz/tmb/
-    (компоненты, позже плагины). /opt/quartz остаётся расходным: скачал заново —
-    синхронизировал — собрал. Никаких регулярных правок чужих файлов.
+    В репозитории — свои quartz.config.ts, quartz.layout.ts, пакет quartz/tmb/
+    (компоненты, позже плагины) и site/static/ (наши ассеты: Leaflet и т. п.).
+    /opt/quartz остаётся расходным: скачал заново — синхронизировал — собрал.
+    Никаких регулярных правок чужих файлов.
     """
     if not (QUARTZ_DIR / "package.json").exists():
         print("Quartz не установлен: `tmb site init`")
@@ -98,6 +99,13 @@ def cmd_sync(args=None) -> int:
             shutil.rmtree(dst_tmb)
         shutil.copytree(our_tmb, dst_tmb)
         copied += sorted(str(p.relative_to(our_tmb)) for p in our_tmb.rglob("*") if p.is_file())
+    our_static = st.ROOT / "site" / "static"
+    if our_static.exists():
+        dst_static = QUARTZ_DIR / "quartz" / "static"
+        dst_static.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(our_static, dst_static, dirs_exist_ok=True)
+        copied += sorted("static/" + str(p.relative_to(our_static))
+                         for p in our_static.rglob("*") if p.is_file())
     SYNC_MANIFEST.write_text(json.dumps({
         "source": str(QUARTZ_SRC),
         "files": copied,

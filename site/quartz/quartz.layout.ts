@@ -1,6 +1,7 @@
 import { PageLayout, SharedLayout } from "./quartz/cfg"
 import * as Component from "./quartz/components"
 import Infobox from "./quartz/tmb/Infobox"
+import Map from "./quartz/tmb/Map"
 
 // components shared across all pages
 export const sharedPageComponents: SharedLayout = {
@@ -23,7 +24,6 @@ export const defaultContentPageLayout: PageLayout = {
       condition: (page) => page.fileData.slug !== "index",
     }),
     Component.ArticleTitle(),
-    Infobox(),
     Component.ContentMeta(),
     Component.TagList(),
   ],
@@ -43,9 +43,11 @@ export const defaultContentPageLayout: PageLayout = {
     Component.Explorer(),
   ],
   right: [
-    Component.Graph(),
+    Infobox(),
+    Map(),
     Component.DesktopOnly(Component.TableOfContents()),
     Component.Backlinks(),
+    Component.Graph(),
   ],
 }
 

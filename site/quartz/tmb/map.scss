@@ -1,0 +1,31 @@
+.tmb-map {
+  margin: 0 0 1rem 0;
+}
+
+.tmb-map-canvas {
+  height: 190px;
+  width: 100%;
+  border: 1px solid var(--lightgray);
+  border-radius: 6px;
+  background: var(--lightgray);
+  z-index: 1;
+}
+
+.tmb-map-link {
+  display: inline-block;
+  margin-top: 0.3rem;
+  font-size: 0.78rem;
+  color: var(--secondary);
+}
+
+/* Leaflet внутри боковой колонки: не перекрывать поиск и попапы */
+.tmb-map .leaflet-container {
+  font: inherit;
+  background: var(--lightgray);
+}
+
+.tmb-map .leaflet-control-attribution {
+  font-size: 0.62rem;
+  background: rgba(255, 255, 255, 0.75);
+  color: #333;
+}
