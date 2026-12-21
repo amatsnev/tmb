@@ -19,3 +19,17 @@ sup a.tmb-ref:hover {
 section[data-footnotes] {
   margin-top: 0.75rem;
 }
+
+// Правая колонка на десктопе: sticky-контейнер высотой 100vh с overflow: visible.
+// Инфобокс + миникарта + оглавление + обратные ссылки + граф не влезают в экран,
+// и всё, что ниже сгиба, обрезалось без возможности прокрутить. Даём колонке
+// собственный скролл.
+@media all and (min-width: 1200px) {
+  .sidebar.right {
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding-bottom: 3rem;
+  }
+}

@@ -3,6 +3,7 @@
 }
 
 .tmb-map-canvas {
+  box-sizing: border-box;
   height: 190px;
   width: 100%;
   border: 1px solid var(--lightgray);

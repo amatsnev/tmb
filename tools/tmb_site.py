@@ -162,7 +162,13 @@ NGINX_CONF = """server {{
     gzip on;
     gzip_types text/plain text/css application/javascript application/json image/svg+xml;
 
-    location ~* \\.(css|js|woff2?|png|jpg|jpeg|svg|webp|ico)$ {{
+    # У index.css / index.js в имени нет хеша: длинный кэш после пересборки
+    # оставлял бы у читателя старые стили и скрипты — пусть браузер сверяется по ETag.
+    location ~* \\.(css|js)$ {{
+        add_header Cache-Control "no-cache";
+    }}
+
+    location ~* \\.(woff2?|png|jpg|jpeg|svg|webp|ico)$ {{
         expires 7d;
         add_header Cache-Control "public";
     }}
