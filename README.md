@@ -58,13 +58,14 @@ python3 tools/tmb.py claim conflicts                      # спорные ме�
 ```bash
 tmb site init     # скачать Quartz в /opt/quartz, поставить зависимости, поправить конфиг
 tmb site build    # tmb gen + quartz build → site/public/ (≈1500 HTML-страниц)
-tmb site deploy   # в /var/www/tmb + конфиг /etc/nginx/conf.d/tmb.conf (порт 8090)
+tmb site deploy   # в /var/www/tmb + конфиг /etc/nginx/conf.d/tmb.conf (порты 80 и 8090)
 ```
 
-Проверка после выкладки:
+После выкладки сайт доступен по локалке: `http://192.168.155.31/` (и `.21` — Wi-Fi),
+плюс с явным портом `:8090`. Проверка:
 
 ```bash
-curl -sI http://127.0.0.1:8090/ | head -1
+curl -sI http://192.168.155.31/ | head -1
 ```
 
 Подробности — `site/README.md`.

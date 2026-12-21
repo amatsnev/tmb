@@ -30,7 +30,7 @@ DEPLOY_DIR = Path("/var/www/tmb")
 QUARTZ_TARBALL = "https://codeload.github.com/jackyzha0/quartz/tar.gz/refs/heads/v4"
 
 SITE_TITLE = "Вики по истории Тамбова"
-SITE_URL = "tmb.local"
+SITE_URL = "192.168.155.31"
 DEPLOY_PORT = 8090
 
 
@@ -120,6 +120,8 @@ def cmd_build(args) -> int:
 
 
 NGINX_CONF = """server {{
+    listen 80;
+    listen [::]:80;
     listen {port};
     listen [::]:{port};
     server_name _;
