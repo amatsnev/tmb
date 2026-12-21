@@ -185,12 +185,17 @@ def cmd_links(args) -> int:
 # --- wanted / gen -------------------------------------------------------
 
 def _wanted_data(cards, index):
+    """Красные ссылки: (цель → карточки, где упомянута). Служебные страницы не считаем."""
+    service = _service_titles()
     counts: dict[str, list[str]] = collections.defaultdict(list)
     for card in cards:
         for target, _line in card.links():
-            if st.resolve(target, index) is None:
-                name = target.replace("\\", "/").split("/")[-1].replace(".md", "").strip()
-                counts[name].append(card.title)
+            if st.resolve(target, index) is not None:
+                continue
+            name = target.replace("\\", "/").split("/")[-1].replace(".md", "").strip()
+            if st.title_key(name) in service:
+                continue
+            counts[name].append(card.title)
     return counts
 
 
