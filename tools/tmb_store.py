@@ -145,10 +145,14 @@ def read_card(path: Path) -> Card:
 
 
 def iter_cards(folders: list[str] | None = None) -> list[Card]:
-    """Все карточки дерева данные/ (служебное/ не входит — там генерируемое)."""
+    """Все карточки дерева данные/ (служебное/ не входит — там генерируемое).
+
+    Читаются только папки классов из CLASSES: главная страница `данные/index.md`
+    и служебные файлы карточками не считаются.
+    """
     cards: list[Card] = []
     for path in sorted(DATA.rglob("*.md")):
-        if path.parent.name == "служебное":
+        if path.parent.name not in FOLDER_TO_TYPE:
             continue
         if folders and path.parent.name not in folders:
             continue

@@ -13,6 +13,7 @@ import json
 import re
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -21,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import tmb_store as st  # noqa: E402
 
-UA = {"User-Agent": "tmb-wiki/0.1 (вики по истории Тамбова; python-urllib)"}
+UA = {"User-Agent": "tmb-wiki/0.1 (Tambov history wiki; python-urllib)"}
 CACHE = st.RAW / "импорт"
 
 Q_TAMBOV = "Q3544"
@@ -38,13 +39,17 @@ SOURCE_TITLES = {
 
 def fetch_json(url: str, cache_name: str, data: bytes | None = None,
                headers: dict | None = None, pause: float = 1.0) -> dict:
-    """GET/POST JSON с кэшем в raw/импорт/<cache_name>."""
+    """GET/POST JSON с кэшем в raw/импорт/<cache_name>.
+
+    WDQS отдаёт 429 с жёстким лимитом «1 запрос в минуту» — ждём по-настоящему
+    долго (65+ секунд), иначе импорт Викиданных не пройдёт.
+    """
     path = CACHE / cache_name
     if path.exists():
         return json.loads(path.read_text(encoding="utf-8"))
     path.parent.mkdir(parents=True, exist_ok=True)
     last: Exception | None = None
-    for attempt in range(4):
+    for attempt in range(6):
         try:
             req = urllib.request.Request(url, data=data, headers={**UA, **(headers or {})})
             with urllib.request.urlopen(req, timeout=180) as resp:
@@ -52,9 +57,15 @@ def fetch_json(url: str, cache_name: str, data: bytes | None = None,
             path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
             time.sleep(pause)
             return payload
-        except Exception as exc:  # сеть/лимиты: ждём и пробуем ещё
+        except urllib.error.HTTPError as exc:
             last = exc
-            time.sleep(4 * (attempt + 1))
+            wait = 75 if exc.code == 429 else 10 * (attempt + 1)
+            print(f"  HTTP {exc.code} от {urllib.parse.urlsplit(url).netloc}, ждём {wait} с…",
+                  file=sys.stderr)
+            time.sleep(wait)
+        except Exception as exc:  # сеть: ждём и пробуем ещё
+            last = exc
+            time.sleep(8 * (attempt + 1))
     raise RuntimeError(f"не удалось получить {url}: {last}")
 
 
@@ -477,20 +488,351 @@ def cli(rest: list[str]) -> int:
     return args.func(args)
 
 
-# Заглушки: заполняются следующими шагами.
+Q_PERSONS = """
+SELECT ?p ?pLabel ?pDescription ?birth ?death ?image ?article
+       (GROUP_CONCAT(DISTINCT ?occLabel; separator="; ") AS ?occs)
+       (GROUP_CONCAT(DISTINCT ?burialLabel; separator="; ") AS ?burials)
+WHERE {
+  ?p wdt:P19 wd:Q3544 .
+  OPTIONAL { ?p wdt:P569 ?birth . }
+  OPTIONAL { ?p wdt:P570 ?death . }
+  OPTIONAL { ?p wdt:P18 ?image . }
+  OPTIONAL { ?p wdt:P119 ?burial . ?burial rdfs:label ?burialLabel . FILTER(lang(?burialLabel)="ru") }
+  OPTIONAL { ?p wdt:P106 ?occ . ?occ rdfs:label ?occLabel . FILTER(lang(?occLabel)="ru") }
+  OPTIONAL { ?article schema:about ?p ; schema:isPartOf <https://ru.wikipedia.org/> . }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "ru,en". }
+}
+GROUP BY ?p ?pLabel ?pDescription ?birth ?death ?image ?article
+"""
+
+Q_OBJECTS = """
+SELECT ?item ?itemLabel ?itemDescription ?typeLabel ?coord ?image ?article ?heritageLabel
+WHERE {
+  ?item wdt:P131 wd:Q3544 .
+  OPTIONAL { ?item wdt:P31 ?type . }
+  OPTIONAL { ?item wdt:P625 ?coord . }
+  OPTIONAL { ?item wdt:P18 ?image . }
+  OPTIONAL { ?item wdt:P1435 ?heritage .
+             ?heritage rdfs:label ?heritageLabel . FILTER(lang(?heritageLabel)="ru") }
+  OPTIONAL { ?article schema:about ?item ; schema:isPartOf <https://ru.wikipedia.org/> . }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "ru,en". }
+}
+"""
+
+QID_RE = re.compile(r"^Q\d+$")
+
+# тип из Викиданных (по метке) → наш класс
+WD_TYPE_RULES: list[tuple[re.Pattern, str]] = [
+    (re.compile(r"(?i)улица|переулок|проспект|площадь|бульвар|набережная|шоссе|проезд|тупик"), "улица"),
+    (re.compile(r"(?i)церковь|собор|монастырь|храм|часовня|синагога|кост[её]л|мечеть|колокольня"), "храм"),
+    (re.compile(r"(?i)памятник|скульптура|статуя|мемориал|обелиск|братская могила|монумент|"
+                r"стадион|аэродром"), "сооружение"),
+    (re.compile(r"(?i)кладбище|некрополь|захоронение"), "некрополь"),
+    (re.compile(r"(?i)соревнование|фестиваль|конкурс|выставка|конференция|форум"), "событие"),
+    (re.compile(r"(?i)река|озеро|пруд|парк|сквер|лес|овраг|родник|остров|канал"), "природа"),
+    (re.compile(r"(?i)район|слобода|урочище|микрорайон|село|посёлок|городское поселение|"
+                r"административн|территори|кремль|город\b"), "территория"),
+    (re.compile(r"(?i)завод|фабрика|предприятие|комбинат|мануфактура|типография|издательство|"
+                r"электростанция|депо|мельница"), "предприятие"),
+    (re.compile(r"(?i)организация|учреждение|университет|институт|театр|музей|библиотека|"
+                r"школа|гимназия|училище|колледж|семинария|больница|банк|общество|суд|"
+                r"администрация|учебное заведение|компания|архив|транспортн\w+ система|"
+                r"троллейбусная|трамвайная|лагерь"), "учреждение"),
+    (re.compile(r"(?i)здание|дом|усадьба|памятник архитектуры|достопримечательность|"
+                r"архитектурн|сооружение|корпус|башня|мост|вокзал|железнодорожная станция"), "здание"),
+]
+
+
+def wd_year(value: str | None) -> str | None:
+    if not value:
+        return None
+    m = re.match(r"^(-?\d{4})", value)
+    if not m:
+        return None
+    year = m.group(1)
+    return year if not year.startswith("-") else None
+
+
+def wd_file_name(image_url: str | None) -> str | None:
+    """URL Special:FilePath/Name.jpg → Name.jpg (декодированный)."""
+    if not image_url:
+        return None
+    name = image_url.rsplit("/", 1)[-1]
+    return urllib.parse.unquote(name) or None
+
+
+def classify_wd(type_label: str, description: str = "") -> str | None:
+    for pattern, ctype in WD_TYPE_RULES:
+        if pattern.search(type_label or ""):
+            return ctype
+    for pattern, ctype in WD_TYPE_RULES:
+        if pattern.search(description or ""):
+            return ctype
+    return None
+
+
+def _binding(row: dict, key: str) -> str:
+    return row.get(key, {}).get("value", "")
+
+
 def import_wikidata(args) -> int:
-    print("импорт Викиданных ещё не готов")
-    return 1
+    create_source_cards()
+    src = SOURCE_TITLES["wikidata"]
+    existing = {c.title: c for c in st.iter_cards()}
+    index = st.build_index(list(existing.values()))
+    by_qid = {str(c.front["wikidata"]): c for c in existing.values() if c.front.get("wikidata")}
+    used_ids = st.ids_used()
+
+    persons = sparql(Q_PERSONS, "wikidata/persons-p19.json")
+    made = updated = skipped = 0
+    for row in persons:
+        qid = _binding(row, "p").rsplit("/", 1)[-1]
+        label = _binding(row, "pLabel")
+        if not QID_RE.match(qid) or not label or label == qid:
+            skipped += 1
+            continue
+        if qid in by_qid:
+            path, status = st.write_card(
+                by_qid[qid].folder, by_qid[qid].title,
+                {"фото_файл": wd_file_name(_binding(row, "image"))}, merge=True, protect_body=True)
+            updated += status != "без изменений"
+            continue
+        title = short_title(st.sanitize_title(label))
+        if title.lower().startswith("список"):
+            skipped += 1
+            continue
+        birth = wd_year(_binding(row, "birth"))
+        death = wd_year(_binding(row, "death"))
+        dates = f"{birth}/{death}" if birth and death else (birth or death)
+        front: dict = {"type": "персона", "id": st.next_id("P", used_ids), "wikidata": qid,
+                       "aliases": [], "tags": ["персона"], "источник": f"[[{src}]]"}
+        if dates:
+            front["даты_жизни"] = dates
+        if _binding(row, "occs"):
+            front["деятельность"] = _binding(row, "occs")
+        if _binding(row, "article"):
+            front["wikipedia"] = urllib.parse.unquote(
+                _binding(row, "article").rsplit("/", 1)[-1]).replace("_", " ")
+        photo = wd_file_name(_binding(row, "image"))
+        if photo:
+            front["фото_файл"] = photo
+        if _binding(row, "burials"):
+            front["погребение_текстом"] = _binding(row, "burials")
+        descr = _binding(row, "pDescription")
+        body = "Персона из Викиданных"
+        body += (f": {descr}." if descr else ".")
+        body += f"[^1]\n\n## Источники\n\n[^1]: [[{src}]], {qid}.\n"
+        path, status = st.write_card("персоны", title, front, body, merge=True, protect_body=True)
+        if status == "создано":
+            made += 1
+        else:
+            updated += 1
+        card = st.read_card(path)
+        by_qid[qid] = card
+        index[st.title_key(card.title)] = card
+    print(f"Викиданные/персоны: строк {len(persons)}, создано {made}, дополнено {updated}, пропущено {skipped}")
+
+    objects = sparql(Q_OBJECTS, "wikidata/objects-p131.json")
+    made = updated = skipped = 0
+    skipped_types: collections.Counter = collections.Counter()
+    for row in objects:
+        qid = _binding(row, "item").rsplit("/", 1)[-1]
+        label = _binding(row, "itemLabel")
+        if not QID_RE.match(qid) or not label or label == qid:
+            skipped += 1
+            continue
+        if qid in by_qid:
+            skipped += 1
+            continue
+        type_label = _binding(row, "typeLabel")
+        descr = _binding(row, "itemDescription")
+        ctype = classify_wd(type_label, descr)
+        if ctype is None:
+            skipped += 1
+            skipped_types[type_label or "(без типа)"] += 1
+            continue
+        folder = st.CLASSES[ctype][0]
+        title = short_title(st.sanitize_title(label))
+        if st.resolve(title, index) is not None:
+            title = f"{title} (Викиданные)"
+            if st.resolve(title, index) is not None:
+                skipped += 1
+                continue
+        front = {"type": ctype, "id": st.next_id(st.CLASSES[ctype][1], used_ids),
+                 "wikidata": qid, "aliases": [], "tags": [ctype], "источник": f"[[{src}]]"}
+        coord = _binding(row, "coord")
+        m = re.search(r"Point\(\s*([-\d.]+)\s+([-\d.]+)\s*\)", coord)
+        if m:
+            front["координаты"] = [round(float(m.group(2)), 6), round(float(m.group(1)), 6)]
+        if _binding(row, "heritageLabel"):
+            front["охрана_текстом"] = _binding(row, "heritageLabel")
+        if _binding(row, "article"):
+            front["wikipedia"] = urllib.parse.unquote(
+                _binding(row, "article").rsplit("/", 1)[-1]).replace("_", " ")
+        photo = wd_file_name(_binding(row, "image"))
+        if photo:
+            front["фото_файл"] = photo
+        body = f"{ctype.capitalize()} из Викиданных"
+        body += (f": {descr}." if descr else ".")
+        body += f"[^1]\n\n## Источники\n\n[^1]: [[{src}]], {qid}.\n"
+        path, status = st.write_card(folder, title, front, body, merge=True, protect_body=True)
+        if status == "создано":
+            made += 1
+        else:
+            updated += 1
+        card = st.read_card(path)
+        by_qid[qid] = card
+        index[st.title_key(card.title)] = card
+    print(f"Викиданные/объекты: строк {len(objects)}, создано {made}, дополнено {updated}, пропущено {skipped}")
+    if skipped_types:
+        print("  пропущены типы: " + ", ".join(f"{k}×{v}" for k, v in skipped_types.most_common(12)))
+    return 0
+
+
+def save_card(card: st.Card) -> None:
+    """Перезаписать существующую карточку (front и body уже изменены в памяти)."""
+    card.front["updated"] = st.today()
+    card.path.write_text(st.render(st._ordered(card.front), card.body), encoding="utf-8")
+
+
+COMMONS_API = "https://commons.wikimedia.org/w/api.php"
+RUWIKI_API = "https://ru.wikipedia.org/w/api.php"
+
+
+def _imageinfo(site_api: str, names: list[str], cache_prefix: str) -> dict[str, dict]:
+    """Метаданные файлов: {имя файла без File:: {url, лицензия, автор, дата}}.
+
+    Запрос идёт POST-ом: имена файлов русские и длинные, GET-URL не влезает.
+    """
+    import hashlib
+    out: dict[str, dict] = {}
+    total = (len(names) + 24) // 25
+    for number, start in enumerate(range(0, len(names), 25), start=1):
+        batch = names[start:start + 25]
+        titles = "|".join("File:" + n for n in batch)
+        key = hashlib.md5(titles.encode("utf-8")).hexdigest()[:10]
+        data = urllib.parse.urlencode({
+            "action": "query", "format": "json", "prop": "imageinfo",
+            "iiprop": "url|extmetadata",
+            "iiextmetadatafilter": "LicenseShortName|Artist|DateTimeOriginal",
+            "titles": titles,
+        }).encode("utf-8")
+        payload = fetch_json(site_api, f"commons/{cache_prefix}-{key}.json", data=data,
+                             headers={"Content-Type": "application/x-www-form-urlencoded"},
+                             pause=0.7)
+        print(f"  {cache_prefix}: пакет {number}/{total}", flush=True)
+        for page in payload.get("query", {}).get("pages", {}).values():
+            if "imageinfo" not in page:
+                continue
+            info = page["imageinfo"][0]
+            meta = info.get("extmetadata", {})
+
+            def val(field: str) -> str:
+                return clean_markup(str(meta.get(field, {}).get("value", "")))
+
+            name = page["title"].split(":", 1)[1]
+            out[name] = {"url": info.get("url", ""), "лицензия": val("LicenseShortName"),
+                         "автор_фото": val("Artist"), "дата_съёмки": val("DateTimeOriginal")}
+    return out
 
 
 def import_commons(args) -> int:
-    print("импорт Викисклада ещё не готов")
-    return 1
+    create_source_cards()
+    src = SOURCE_TITLES["commons"]
+    cards = st.iter_cards()
+    wanted: dict[str, list[st.Card]] = collections.defaultdict(list)
+    for card in cards:
+        name = str(card.front.get("фото_файл") or "").strip()
+        if name:
+            wanted[name].append(card)
+    names = sorted(wanted)
+    print(f"файлов к запросу: {len(names)}")
+    if not names:
+        return 0
+    info = _imageinfo(COMMONS_API, names, "commons")
+    missing = [n for n in names if n not in info]
+    if missing:
+        info.update(_imageinfo(RUWIKI_API, missing, "ruwiki"))
+        print(f"не найдено на Викискладе, спросили ru.wikipedia: {len(missing)}, "
+              f"нашлось {sum(1 for n in missing if n in info)}")
+    got = 0
+    licenses = collections.Counter()
+    for name, meta in info.items():
+        for card in wanted.get(name, []):
+            front = card.front
+            front["фото"] = code_url(name)
+            if meta["лицензия"]:
+                front["лицензия"] = meta["лицензия"]
+                licenses[meta["лицензия"]] += 1
+            else:
+                licenses["(без лицензии)"] += 1
+            if meta["автор_фото"]:
+                front["автор_фото"] = meta["автор_фото"][:200]
+            if meta["дата_съёмки"]:
+                front["дата_съёмки"] = meta["дата_съёмки"][:60]
+            front["источник_фото"] = f"[[{src}]]"
+            if "![" not in card.body:
+                card.body = f"![{card.title}]({front['фото']})\n\n{card.body}"
+            save_card(card)
+            got += 1
+    print(f"карточек с фото: {got}")
+    for lic, n in licenses.most_common(10):
+        print(f"  {n:>4}  {lic}")
+    return 0
+
+
+def code_url(filename: str) -> str:
+    return "https://commons.wikimedia.org/wiki/Special:FilePath/" + urllib.parse.quote(filename)
+
+
+WIKI_ARTICLES = [
+    # статья в ru.wikipedia, папка, каноническое имя, алиасы, доп. поля
+    ("История Тамбова", "списки", "История Тамбова", [], {"тема": "история города"}),
+    ("Тамбовская губерния", "территории", "Тамбовская губерния", [], {"вид": "губерния"}),
+    ("Тамбовская епархия", "учреждения", "Тамбовская епархия", [], {"вид": "епархия"}),
+    ("Тамбовский государственный университет", "учреждения",
+     "Тамбовский государственный университет", ["ТГУ имени Г. Р. Державина", "ТГУ"], {"вид": "университет"}),
+    ("Тамбовский областной краеведческий музей", "учреждения",
+     "Тамбовский областной краеведческий музей", [], {"вид": "музей"}),
+    ("Цна (приток Мокши)", "природа", "Цна", ["Цна (приток Мокши)"], {"вид": "река"}),
+]
+
+
+def _article_sections(wikitext: str) -> list[tuple[int, str]]:
+    out = []
+    for m in re.finditer(r"^(=+)\s*(.+?)\s*\1\s*$", wikitext, re.M):
+        out.append((len(m.group(1)) - 1, m.group(2).strip()))
+    return out
 
 
 def import_wikipedia(args) -> int:
-    print("импорт Википедии ещё не готов")
-    return 1
+    create_source_cards()
+    src = SOURCE_TITLES["wikipedia"]
+    existing = {c.title: c for c in st.iter_cards()}
+    index = st.build_index(list(existing.values()))
+    used_ids = st.ids_used()
+    for i, (article, folder, title, aliases, extra) in enumerate(WIKI_ARTICLES):
+        wikitext = api_wikitext("ru.wikipedia.org", article, f"wikipedia/a{i}.json")
+        sections = _article_sections(wikitext)
+        outline = []
+        for level, name in sections:
+            if name in ("Примечания", "Литература", "Ссылки", "См. также",
+                        "Библиография", "Источники", "Галерея"):
+                continue
+            outline.append(("  " * max(level - 1, 0)) + f"- {name}")
+        ctype = st.FOLDER_TO_TYPE[folder]
+        front = {"type": ctype, "id": st.next_id(st.CLASSES[ctype][1], used_ids),
+                 "aliases": aliases, "wikipedia": article,
+                 "источник": f"[[{src}]]", "tags": [ctype], **extra}
+        body = [f"Обзорная статья Русской Википедии «{article}». Разделы ниже — план наполнения "
+                "карточки из источников.[^1]", "", "## Разделы статьи", ""]
+        body += outline or ["- (разделов нет)"]
+        body += ["", "## Источники", "", f"[^1]: [[{src}]], статья «{article}»."]
+        path, status = st.write_card(folder, title, front, "\n".join(body) + "\n", merge=True)
+        print(f"  {status}: {path.relative_to(st.ROOT)}")
+        card = st.read_card(path)
+        index[st.title_key(card.title)] = card
+    return 0
 
 
 if __name__ == "__main__":

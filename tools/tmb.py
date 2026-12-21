@@ -302,6 +302,16 @@ def cmd_stats(args) -> int:
 
 # --- dups ---------------------------------------------------------------
 
+ADDR_SUFFIX_RE = re.compile(
+    r"\s*\(\s*(?:улица|ул\.|переулок|проезд|бульвар|площадь|шоссе|набережная|"
+    r"Кронштадтская|Советская|Комсомольская|Пролетарская)[^)]*\)\s*$")
+
+
+def _dup_core(title: str) -> str:
+    """Имя без уточнения в скобках: «Жилой дом (Советская улица, 5)» → «Жилой дом»."""
+    return ADDR_SUFFIX_RE.sub("", title).strip().lower()
+
+
 def cmd_dups(args) -> int:
     cards = _all_cards()
     by_type = collections.defaultdict(list)
@@ -309,11 +319,15 @@ def cmd_dups(args) -> int:
         by_type[card.type].append(card.title)
     found = 0
     for ctype, titles in by_type.items():
-        for i, a in enumerate(titles):
-            for b in titles[i + 1:]:
-                ratio = difflib.SequenceMatcher(None, st.title_key(a), st.title_key(b)).ratio()
+        cores = [(t, _dup_core(t)) for t in titles]
+        for i, (title_a, core_a) in enumerate(cores):
+            for title_b, core_b in cores[i + 1:]:
+                # Разные адреса одного и того же «Жилой дом» — это не дубль.
+                if core_a == core_b and title_a != title_b:
+                    continue
+                ratio = difflib.SequenceMatcher(None, core_a, core_b).ratio()
                 if ratio >= args.cutoff:
-                    print(f"  похожи ({ratio:.2f}, {ctype}): «{a}» ~ «{b}»")
+                    print(f"  похожи ({ratio:.2f}, {ctype}): «{title_a}» ~ «{title_b}»")
                     found += 1
     # одинаковый wikidata у разных карточек — верный признак дубля
     by_wd = collections.defaultdict(list)
