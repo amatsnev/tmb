@@ -51,11 +51,13 @@ def _link_report(cards, index):
 AUTO_NOTE = "<!-- tmb:auto — собрано `tmb gen`, руками не править -->"
 
 
-def _write_auto(name: str, title: str, body: str) -> Path:
+def _write_auto(name: str, title: str, body: str, extra: dict | None = None) -> Path:
     path = st.DATA / "служебное" / (name + ".md")
     path.parent.mkdir(parents=True, exist_ok=True)
+    front = {"type": "список", "aliases": [], "tags": ["служебное"]}
+    front.update(extra or {})
     text = (
-        st.dump_front({"type": "список", "aliases": [], "tags": ["служебное"]})
+        st.dump_front(front)
         + "\n" + AUTO_NOTE + "\n\n# " + title + "\n\n" + body.strip() + "\n"
     )
     path.write_text(text, encoding="utf-8")
@@ -119,13 +121,52 @@ def _check_card(card: st.Card, problems: list[str]) -> None:
     for alias in (front.get("aliases") or []):
         if len(str(alias)) > 120:
             bad(f"алиас длиннее 120 знаков (сломает URL на сайте): «{str(alias)[:60]}…»")
+    if ctype == "фотография":
+        _check_photo(card, bad)
     if not card.body.strip():
         bad("пустое тело карточки")
 
 
-def cmd_validate(args) -> int:
-    cards = _all_cards()
+def _check_photo(card: st.Card, bad) -> None:
+    """Правила класса «фотография»: лицензия/файл/ссылка, направление, изображает."""
+    front = card.front
+    license_text = str(front.get("лицензия") or "").strip()
+    rel = str(front.get("файл") or "").strip()
+    if rel and not license_text:
+        bad("есть файл, но нет лицензии: нет лицензии — нет файла (SCHEMA.md)")
+    if rel and license_text.lower() == "ссылка":
+        bad("лицензия «ссылка» несовместима с полем файл: файл не храним, только ссылка")
+    if rel and not (st.DATA / "фотографии" / rel).exists():
+        bad(f"файла нет: данные/фотографии/{rel}")
+    if not rel and license_text and license_text.lower() != "ссылка" and not front.get("ссылка"):
+        bad("нет файла — значит нужна ссылка на снимок (поле «ссылка»)")
+    if license_text.lower() == "ссылка" and not str(front.get("ссылка") or "").strip():
+        bad("лицензия «ссылка» требует поля «ссылка»")
+    direction = str(front.get("направление") or "").strip().lower()
+    if direction and direction not in ("n", "ne", "e", "se", "s", "sw", "w", "nw"):
+        bad(f"направление «{direction}» — нужно одно из n|ne|e|se|s|sw|w|nw")
+    shows = front.get("изображает")
+    if shows is not None and not isinstance(shows, list):
+        bad("изображает должен быть списком викиссылок")
+    for item in shows or []:
+        if "[[" not in str(item):
+            bad(f"изображает: «{item}» — нужна викиссылка [[…]]")
+
+
+def _cards_for_validate() -> tuple[list[st.Card], list[str]]:
+    """Карточки для validate: нечитаемый файл — строка отчёта, а не падение команды."""
+    cards: list[st.Card] = []
     problems: list[str] = []
+    for path in st.card_paths():
+        try:
+            cards.append(st.read_card(path))
+        except st.CardError as exc:
+            problems.append(f"{path.relative_to(st.ROOT)}: {exc}")
+    return cards, problems
+
+
+def cmd_validate(args) -> int:
+    cards, problems = _cards_for_validate()
     seen_titles: dict[str, str] = {}
     seen_ids: dict[str, str] = {}
     for card in cards:
@@ -242,6 +283,9 @@ def _render_stats(cards, index, broken) -> str:
     big = sum(1 for c in cards if len(c.body) >= 400)
     wiki_lead = sum(1 for c in cards if "## Из Википедии" in c.body)
     templ_lead = sum(1 for c in cards if "<!-- tmb:lead -->" in c.body)
+    photos = [c for c in cards if c.type == "фотография"]
+    photos_file = sum(1 for c in photos if c.front.get("файл"))
+    photos_coords = sum(1 for c in photos if c.front.get("координаты"))
     multi_src = 0
     for card in cards:
         sources = set()
@@ -261,6 +305,7 @@ def _render_stats(cards, index, broken) -> str:
         f"- с шаблонным лидом: **{templ_lead}**",
         f"- с двумя и более разными источниками: **{multi_src}**",
         f"- с текстом >200 знаков: **{with_body}**",
+        f"- фотографий: **{len(photos)}** (с файлом {photos_file}, с координатами {photos_coords})",
         "",
         "| Тип | Карточек |",
         "| --- | --- |",
@@ -322,6 +367,8 @@ def cmd_gen(args) -> int:
         _write_auto("Статистика", "Статистика вики", _render_stats(cards, index, broken)),
         _write_auto("Спорное", "Спорное", _render_conflicts()),
         _write_auto("Каталог", "Каталог", _render_catalog(cards)),
+        _write_auto("Фотокарта", "Фотокарта Тамбова", _render_photomap(cards),
+                    {"фотокарта": True}),
     ]
     for path in written:
         print("записано:", path.relative_to(st.ROOT))
@@ -329,7 +376,26 @@ def cmd_gen(args) -> int:
     tmb_collect.build_all()
     import tmb_related
     tmb_related.run()
+    import tmb_photo
+    tmb_photo.build_years()
+    tmb_photo.build_blocks()
+    tmb_photo.build_map()
     return 0
+
+
+def _render_photomap(cards) -> str:
+    """Текст под картой: саму карту рисует компонент PhotoMap (фронтматтер `фотокарта`)."""
+    photos = [c for c in cards if c.type == "фотография"]
+    with_coords = sum(1 for c in photos if c.front.get("координаты"))
+    return (
+        "Карта старых фотографий Тамбова: точка — место съёмки, подпись — год из карточки "
+        "фотографии. Слой «PastVu» показывает снимки открытого проекта "
+        "[PastVu](https://pastvu.com/), которые лежат там (у нас — только ссылки).\n\n"
+        f"Карточек-фотографий: **{len(photos)}**, из них с координатами: **{with_coords}**. "
+        "Добавить снимок: `tmb photo add` (свои сканы) или `tmb photo commons` (Викисклад); "
+        "что не хватает — `tmb photo check`.\n\n"
+        "Списки: [[Фотографии по годам]], [[Фото — кандидаты]] (что есть рядом на PastVu)."
+    )
 
 
 def cmd_stats(args) -> int:
@@ -479,6 +545,9 @@ def main(argv=None) -> int:
     if cmd in ("streets", "rulers"):
         import tmb_enrich
         return tmb_enrich.cli(argv)
+    if cmd == "telegram":
+        import tmb_telegram
+        return tmb_telegram.main(argv[1:])
     if cmd == "collect":
         import tmb_collect
         return tmb_collect.main(argv[1:])
@@ -488,6 +557,9 @@ def main(argv=None) -> int:
     if cmd == "pastvu":
         import tmb_pastvu
         return tmb_pastvu.main(argv[1:])
+    if cmd == "photo":
+        import tmb_photo
+        return tmb_photo.main(argv[1:])
     if cmd == "fill":
         import tmb_fill
         return tmb_fill.main(argv[1:])
@@ -533,6 +605,8 @@ def main(argv=None) -> int:
     # Команды, которые разбирают аргументы в своих модулях (см. выше).
     for name, help_text in (("related", "секция «Связанное» из frontmatter"),
                             ("pastvu", "ссылки на старые фото рядом (PastVu)"),
+                            ("telegram", "фото из публичной ленты Telegram-канала"),
+                            ("photo", "фотографии: карточки, импорт, карта"),
                             ("streets", "карточки улиц из адресов и ссылки на них"),
                             ("rulers", "правители губернии и епископы из статей Википедии"),
                             ("collect", "сводные таблицы-сборники (должности, хронология)"),

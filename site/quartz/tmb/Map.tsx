@@ -1,5 +1,6 @@
 import { QuartzComponent, QuartzComponentConstructor, QuartzComponentProps } from "../components/types"
 import { pathToRoot } from "../util/path"
+import { classNames } from "../util/lang"
 import style from "./map.scss"
 import script from "./map.inline"
 import { MAP_PROVIDER } from "./map-config"
@@ -8,7 +9,7 @@ type Fm = Record<string, unknown>
 
 const Map: QuartzComponent = (props: QuartzComponentProps) => {
   if (!props) return null
-  const { fileData } = props
+  const { fileData, displayClass } = props
   const fm = (fileData?.frontmatter ?? {}) as Fm
   if (typeof fm.type !== "string") return null
   const coord = fm["координаты"]
@@ -26,7 +27,7 @@ const Map: QuartzComponent = (props: QuartzComponentProps) => {
     MAP_PROVIDER === "yandex" ? "Открыть в Яндекс Картах" : "Открыть на OpenStreetMap"
   return (
     <div
-      class="tmb-map"
+      class={classNames(displayClass, "tmb-map")}
       data-lat={lat}
       data-lon={lon}
       data-title={title}

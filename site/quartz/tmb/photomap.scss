@@ -1,0 +1,166 @@
+@use "../styles/variables.scss" as *;
+
+.tmb-pm {
+  margin: 0 0 1.5rem 0;
+}
+
+.tmb-pm-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.2rem;
+  align-items: center;
+  margin-bottom: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--darkgray);
+}
+
+.tmb-pm-filter,
+.tmb-pm-layers {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.tmb-pm-years {
+  min-width: 5.5rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--dark);
+}
+
+.tmb-pm-panel input[type="range"] {
+  width: 8rem;
+  accent-color: var(--secondary);
+}
+
+// У Quartz общее правило input[type="checkbox"] { margin-inline-start: -1.4rem }
+// (для чек-листов в статье) — в нашей панели оно утаскивало чекбоксы слоёв
+// за левый край.
+.tmb-pm-panel input[type="checkbox"] {
+  margin: 0;
+}
+
+.tmb-pm-panel label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  white-space: nowrap;
+}
+
+.tmb-pm-reset {
+  font: inherit;
+  color: var(--secondary);
+  background: none;
+  border: 1px solid var(--lightgray);
+  border-radius: 4px;
+  padding: 0.05rem 0.45rem;
+  cursor: pointer;
+}
+
+.tmb-pm-reset:hover {
+  background: var(--highlight);
+}
+
+.tmb-pm-count {
+  color: var(--gray);
+  font-variant-numeric: tabular-nums;
+}
+
+.tmb-pm-canvas {
+  box-sizing: border-box;
+  width: 100%;
+  height: min(70vh, 620px);
+  border: 1px solid var(--lightgray);
+  border-radius: 6px;
+  background: var(--lightgray);
+  z-index: 1;
+}
+
+.tmb-pm-status {
+  font-size: 0.8rem;
+  color: var(--gray);
+  margin-top: 0.35rem;
+  min-height: 1.1rem;
+}
+
+.tmb-pm .leaflet-container {
+  font: inherit;
+  background: var(--lightgray);
+}
+
+.tmb-pm .leaflet-control-attribution {
+  font-size: 0.62rem;
+  background: rgba(255, 255, 255, 0.75);
+  color: #333;
+}
+
+/* Содержимое попапа: миниатюра, подпись, связи */
+.tmb-pm-popup {
+  width: 220px;
+  font-size: 0.85rem;
+  line-height: 1.25;
+}
+
+.tmb-pm-popup img {
+  display: block;
+  width: 220px;
+  max-height: 160px;
+  object-fit: cover;
+  border-radius: 4px;
+  margin-bottom: 0.3rem;
+}
+
+.tmb-pm-popup-title {
+  font-weight: 600;
+  margin-bottom: 0.15rem;
+}
+
+.tmb-pm-popup-meta {
+  color: #555;
+  margin-bottom: 0.2rem;
+}
+
+.tmb-pm-popup-targets {
+  color: #555;
+}
+
+.tmb-pm-popup a {
+  color: var(--secondary);
+}
+
+.tmb-pm-popup a.external {
+  display: inline-block;
+  margin-top: 0.25rem;
+}
+
+// Панель фильтров на телефоне: два ползунка по 8rem + подпись и счётчик давали
+// 452 px при 362 доступных и растягивали страницу по ширине.
+@media all and ($mobile) {
+  .tmb-pm-panel {
+    gap: 0.35rem 0.6rem;
+    font-size: 0.8rem;
+  }
+
+  .tmb-pm-filter,
+  .tmb-pm-layers {
+    width: 100%;
+    gap: 0.4rem;
+  }
+
+  .tmb-pm-filter {
+    flex-wrap: wrap;
+
+    input[type="range"] {
+      flex: 1 1 5rem;
+      width: auto;
+      min-width: 0;
+    }
+  }
+
+  .tmb-pm-years {
+    min-width: 4.5rem;
+  }
+
+  .tmb-pm-canvas {
+    height: min(60vh, 480px);
+  }
+}

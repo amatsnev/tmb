@@ -85,24 +85,21 @@ class ValidatorCatchesErrorsTest(unittest.TestCase):
         path = self.workspace / "данные" / "здания" / (name + ".md")
         path.write_text(text, encoding="utf-8")
 
-    def test_validate_reports_broken_frontmatter(self):
+    def test_validate_reports_problems(self):
+        # Три вида поломок в отдельных файлах: нечитаемый YAML, дубль имени, кривой wikidata.
         self._add_card("Сломанная карточка", "---\ntype: [не yaml\n---\nтело\n")
+        self._add_card("Карточка с кривым wikidata",
+                       "---\ntype: здание\nid: B-9998\nwikidata: 12345\n---\n\nТело.\n")
+        # Одно имя в двух папках: по отдельности карточки валидны, вместе — дубль имени.
+        for folder, ctype, cid in (("здания", "здание", "B-9001"),
+                                   ("учреждения", "учреждение", "U-9001")):
+            path = self.workspace / "данные" / folder / "Эхо-тест.md"
+            path.write_text(f"---\ntype: {ctype}\nid: {cid}\n---\n\nТело карточки.\n",
+                            encoding="utf-8")
         result = run_cli(self.workspace, "validate")
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("Сломанная карточка", result.stdout)
-
-    def test_validate_reports_duplicate_name(self):
-        self._add_card("Жилой дом (Октябрьская улица, 15)",
-                       "---\ntype: здание\nid: B-9999\n---\n\nДубль имени.\n")
-        result = run_cli(self.workspace, "validate")
-        self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("имя совпадает с", result.stdout)
-
-    def test_validate_reports_bad_wikidata_id(self):
-        self._add_card("Карточка с кривым wikidata",
-                       "---\ntype: здание\nid: B-9998\nwikidata: 12345\n---\n\nТело.\n")
-        result = run_cli(self.workspace, "validate")
-        self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("wikidata", result.stdout)
 
     def test_links_fails_on_broken_property_link(self):
@@ -123,7 +120,7 @@ class ValidatorCatchesErrorsTest(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("TMB_SLOW"), "set TMB_SLOW=1 to run the slow gen test")
 class GenIdempotencyTest(unittest.TestCase):
-    def test_gen_is_idempotent(self):
+    def test_gen_is_idempotent_and_keeps_validators_green(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = copy_workspace(Path(tmp))
             first = run_cli(workspace, "gen")
@@ -135,16 +132,9 @@ class GenIdempotencyTest(unittest.TestCase):
             changed = sorted(k for k in set(before) | set(after)
                              if before.get(k) != after.get(k))
             self.assertEqual(changed, [], f"tmb gen changed files on a repeated run: {changed[:10]}")
-
-    def test_gen_makes_validate_and_links_pass(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            workspace = copy_workspace(Path(tmp))
-            gen = run_cli(workspace, "gen")
-            self.assertEqual(gen.returncode, 0, gen.stdout + gen.stderr)
-            validate = run_cli(workspace, "validate")
-            self.assertEqual(validate.returncode, 0, validate.stdout)
-            links = run_cli(workspace, "links")
-            self.assertEqual(links.returncode, 0, links.stdout)
+            for command in ("validate", "links"):
+                result = run_cli(workspace, command)
+                self.assertEqual(result.returncode, 0, f"{command}: {result.stdout}")
 
 
 if __name__ == "__main__":

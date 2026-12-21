@@ -26,6 +26,10 @@ site/quartz/
   tmb/                  наш пакет: компоненты и (позже) плагины
     Infobox.tsx         инфобокс карточки из frontmatter (первый компонент)
     infobox.scss
+    Map.tsx             мини-карта в правой колонке (Leaflet/Яндекс)
+    PhotoMap.tsx        «Фотокарта»: карта снимков с фильтром по годам (beforeBody)
+    map-loader.ts       загрузчики Яндекс JS API 2.1 и Leaflet, общие для обеих карт
+    map-config.ts       провайдер подложки и ключ Яндекс Карт
 ```
 
 `tmb site sync` копирует `quartz.config.ts` и `quartz.layout.ts` в `/opt/quartz/`
@@ -37,11 +41,43 @@ site/quartz/
 Порядок в `quartz.layout.ts` → `right`:
 
 1. `Infobox()` — инфобокс из frontmatter (только у карточек наших классов);
-2. `Map()` — миникарта Leaflet для страниц с полем `координаты` (файлы Leaflet
+2. `Map()` — миникарта для страниц с полем `координаты` (файлы Leaflet
    вендорены в `site/static/tmb/leaflet/`, `tmb site sync` кладёт их в
    `/opt/quartz/quartz/static/`, оттуда — в `/static/tmb/leaflet/` сайта);
 3. оглавление, обратные ссылки;
 4. `Graph()` — граф связей в самом низу колонки.
+
+### Узкие экраны (телефон и планшет)
+
+Ниже 1200 px правая колонка Quartz уезжает под статью и становится flex-строкой
+(`& > * { flex: 1 }`): инфобокс с колонкой подписей 6.2rem и карта в такой ряд не
+влезали и распирали сетку до 600+ px при экране 390 px (страницу резало по ширине).
+Поэтому `Infobox()` и `Map()` в `quartz.layout.ts` стоят дважды:
+
+- `MobileOnly(Infobox())`, `MobileOnly(Map())` в `beforeBody` — под заголовком карточки;
+- `DesktopOnly(Infobox())`, `DesktopOnly(Map())` в `right` — как раньше на десктопе.
+
+`custom.scss` переключает эти копии по брейкпоинту `$desktop` (и заодно
+возвращает им `display: block`, потому что `.mobile-only`/`.desktop-only` ставят
+`display: initial`, а это для `<aside>`/`<div>` — `inline`), а на ≤800 px делает
+остаток правой колонки (обратные ссылки, граф) столбцом во всю ширину и уменьшает
+заголовок сайта в шапке. Скрытую копию карты `map.inline.ts` не инициализирует
+(у контейнера `display: none` нулевой размер) и переинициализирует карты при смене
+раскладки (`matchMedia`). Панель фильтров «Фотокарты» на ≤800 px — в `photomap.scss`.
+
+### «Фотокарта» (beforeBody)
+
+`PhotoMap()` рендерится только на страницах с `фотокарта: true` во frontmatter
+(такая страница — `данные/служебное/Фотокарта.md`, её пишет `tmb gen`). Данные —
+`/static/tmb/photo-map.json` (`tmb photo map`, зовётся из `tmb gen`), ссылки на карточки
+клиент ищет в `/static/contentIndex.json` по заголовку — логику `slugify` Quartz в Python
+не повторяем. Слои: «наши фото» (карточки класса `фотография`, точки + попапы с миниатюрой)
+и «слой PastVu» (только ссылки на pastvu.com, включается чекбоксом). Фильтр — два ползунка
+годов; кластеризация — `ymaps.Clusterer`, у Leaflet её нет (лимит не нужен: точек немного).
+
+`tmb site build` теперь сам зовёт `tmb site sync` после `tmb gen`: генерируемая статика
+(`site/static/tmb/photo-map.json`) иначе не попадала бы в `/opt/quartz` и в сборку.
+`photo-map.json` в `.gitignore` — он собирается заново.
 
 ### Как добавить фичу
 

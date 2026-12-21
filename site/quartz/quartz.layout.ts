@@ -2,6 +2,7 @@ import { PageLayout, SharedLayout } from "./quartz/cfg"
 import * as Component from "./quartz/components"
 import Infobox from "./quartz/tmb/Infobox"
 import Map from "./quartz/tmb/Map"
+import PhotoMap from "./quartz/tmb/PhotoMap"
 
 // components shared across all pages
 export const sharedPageComponents: SharedLayout = {
@@ -26,6 +27,12 @@ export const defaultContentPageLayout: PageLayout = {
     Component.ArticleTitle(),
     Component.ContentMeta(),
     Component.TagList(),
+    // На телефоне инфобокс и карта стоят в правой колонке (она уезжает под
+    // статью и там сжимается в ряд) — поэтому на мобиле они рендерятся здесь,
+    // сразу под заголовком, а на десктопе остаются в правой колонке.
+    Component.MobileOnly(Infobox()),
+    Component.MobileOnly(Map()),
+    PhotoMap(),
   ],
   left: [
     Component.PageTitle(),
@@ -43,8 +50,8 @@ export const defaultContentPageLayout: PageLayout = {
     Component.Explorer(),
   ],
   right: [
-    Infobox(),
-    Map(),
+    Component.DesktopOnly(Infobox()),
+    Component.DesktopOnly(Map()),
     Component.DesktopOnly(Component.TableOfContents()),
     Component.Backlinks(),
     Component.Graph(),

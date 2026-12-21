@@ -6,3 +6,4 @@ site/public/
 site/.quartz-cache/
 node_modules/
 .venv/
+site/static/tmb/photo-map.json

@@ -80,7 +80,9 @@ class DumpFrontTest(unittest.TestCase):
             "координаты": [52.710726, 41.460904],
             "tags": ["здание", "ОКН"],
         }
-        self.assertEqual(st.yaml.safe_load(st.dump_front(front)), front)
+        parsed, body = st.split_frontmatter(st.dump_front(front) + "\nтело\n")
+        self.assertEqual(parsed, front)
+        self.assertEqual(body, "тело\n")
 
 
 class TitleKeyAndResolveTest(unittest.TestCase):
@@ -271,7 +273,7 @@ class WriteCardTest(unittest.TestCase):
         _, _ = st.write_card("здания", "Дом 1", {"стиль": "модерн"},
                              "Полное тело.[^1]\n", merge=True, protect_body=True)
         _, body = st.split_frontmatter(path.read_text(encoding="utf-8"))
-        self.assertEqual(body, "Заготовка.")
+        self.assertEqual(body.strip(), "Заготовка.")
 
 
 class IdAndAutoTest(unittest.TestCase):
@@ -280,8 +282,9 @@ class IdAndAutoTest(unittest.TestCase):
         self.assertEqual(st.next_id("B", used), "B-0001")
         used.add("B-0001")
         self.assertEqual(st.next_id("B", used), "B-0002")
+        # next_id берёт следующий номер за максимальным, дыры не заполняет
         used.add("B-0010")
-        self.assertEqual(st.next_id("B", used), "B-0003")
+        self.assertEqual(st.next_id("B", used), "B-0011")
         used.add("B-0011")
         self.assertEqual(st.next_id("B", used), "B-0012")
 

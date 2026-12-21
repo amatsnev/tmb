@@ -1,0 +1,127 @@
+// Загрузчики карт (Яндекс JS API 2.1 и Leaflet) — общие для мини-карты и «Фотокарты».
+//
+// Провайдер выбирается в map-config.ts: "yandex" — JavaScript API Яндекс Карт,
+// "osm" — Leaflet с тайлами OpenStreetMap (лежит в /static/tmb/leaflet/).
+//
+// Важно: Quartz при SPA-переходе удаляет из <head> всё без data-persist, поэтому
+// подключаемые скрипт и стили помечаем data-persist — иначе после перехода
+// скрипт уже загружен, а стилей нет: панели тайлов перестают быть absolute
+// и карта «уезжает» поверх текста.
+
+import { YANDEX_API_KEY, YANDEX_API_VERSION } from "./map-config"
+
+declare global {
+  interface Window {
+    __tmbLeaflet?: Promise<any>
+    __tmbYmaps?: Promise<any>
+  }
+}
+
+export function absUrl(rel: string): string {
+  return new URL(rel, document.baseURI).href
+}
+
+// --- источник подложки: Яндекс -------------------------------------------------
+
+export function loadYandex(): Promise<any> {
+  const have = (window as any).ymaps
+  if (have) {
+    return new Promise((resolve) => have.ready(() => resolve(have)))
+  }
+  if (window.__tmbYmaps) return window.__tmbYmaps
+  window.__tmbYmaps = new Promise((resolve, reject) => {
+    const script = document.createElement("script")
+    script.id = "tmb-ymaps-js"
+    script.src =
+      `https://api-maps.yandex.ru/${YANDEX_API_VERSION}/?apikey=${encodeURIComponent(YANDEX_API_KEY)}` +
+      `&lang=ru_RU`
+    script.dataset.persist = ""
+    script.onload = () => {
+      const ym = (window as any).ymaps
+      if (!ym) {
+        window.__tmbYmaps = undefined
+        reject(new Error("ymaps не появился"))
+        return
+      }
+      ym.ready(() => resolve(ym))
+    }
+    script.onerror = () => {
+      window.__tmbYmaps = undefined
+      reject(new Error("ymaps не загрузился: " + script.src))
+    }
+    document.head.appendChild(script)
+  })
+  return window.__tmbYmaps
+}
+
+// Яндекс при создании карты впрыскивает свои стили в <head> обычными <style>.
+// Quartz при SPA-переходе удаляет всё без data-persist — карта остаётся без CSS
+// (схлопывается в 0x0, видна только строка копирайта). Поэтому помечаем их.
+export function persistYandexStyles(): void {
+  for (const el of Array.from(document.head.querySelectorAll("style"))) {
+    if (!el.hasAttribute("data-persist") && (el.textContent || "").includes("ymaps")) {
+      el.setAttribute("data-persist", "")
+    }
+  }
+}
+
+// Яндекс добавляет стили порциями (и после загрузки тайлов тоже), поэтому следим
+// за <head> и помечаем новые: одноразовый проход ловил не все.
+export function watchYandexStyles(): void {
+  const w = window as any
+  if (w.__tmbStyleObserver) return
+  const observer = new MutationObserver((mutations) => {
+    for (const mutation of mutations) {
+      for (const node of Array.from(mutation.addedNodes)) {
+        const el = node as HTMLElement
+        if (!el || el.nodeType !== 1) continue
+        if (el.tagName === "STYLE" && (el.textContent || "").includes("ymaps")) {
+          el.setAttribute("data-persist", "")
+        }
+        el.querySelectorAll?.("style").forEach((s) => {
+          if ((s.textContent || "").includes("ymaps")) s.setAttribute("data-persist", "")
+        })
+      }
+    }
+  })
+  observer.observe(document.head, { childList: true, subtree: true })
+  w.__tmbStyleObserver = observer
+}
+
+// --- источник подложки: OSM (Leaflet) -----------------------------------------
+
+function ensureLeafletCss(assets: string): void {
+  const cssId = "tmb-leaflet-css"
+  const existing = document.getElementById(cssId) as HTMLLinkElement | null
+  const href = absUrl(assets + "leaflet.css")
+  if (existing) {
+    if (existing.href !== href) existing.href = href
+    return
+  }
+  const link = document.createElement("link")
+  link.id = cssId
+  link.rel = "stylesheet"
+  link.href = href
+  link.dataset.persist = ""
+  document.head.appendChild(link)
+}
+
+export function loadLeaflet(assets: string): Promise<any> {
+  ensureLeafletCss(assets)
+  const have = (window as any).L
+  if (have) return Promise.resolve(have)
+  if (window.__tmbLeaflet) return window.__tmbLeaflet
+  window.__tmbLeaflet = new Promise((resolve, reject) => {
+    const script = document.createElement("script")
+    script.id = "tmb-leaflet-js"
+    script.src = absUrl(assets + "leaflet.js")
+    script.dataset.persist = ""
+    script.onload = () => resolve((window as any).L)
+    script.onerror = () => {
+      window.__tmbLeaflet = undefined
+      reject(new Error("leaflet не загрузился: " + script.src))
+    }
+    document.head.appendChild(script)
+  })
+  return window.__tmbLeaflet
+}

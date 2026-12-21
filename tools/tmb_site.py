@@ -126,6 +126,9 @@ def cmd_build(args) -> int:
         print("Quartz не установлен: `tmb site init`")
         return 1
     run([sys.executable, str(st.ROOT / "tools" / "tmb.py"), "gen"])
+    # gen пишет и генерируемую статику (site/static/tmb/photo-map.json): без sync
+    # она не попадёт в /opt/quartz и, значит, не окажется в сборке.
+    cmd_sync(args)
     if not (st.DATA / "index.md").exists():
         print("нет данные/index.md — главная страница сайта")
         return 1

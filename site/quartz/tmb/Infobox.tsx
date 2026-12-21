@@ -1,5 +1,6 @@
 import { QuartzComponent, QuartzComponentConstructor, QuartzComponentProps } from "../components/types"
 import { resolveRelative } from "../util/path"
+import { classNames } from "../util/lang"
 import style from "./infobox.scss"
 
 type Fm = Record<string, unknown>
@@ -92,7 +93,7 @@ const HIDDEN = new Set([
   "type", "id", "aliases", "created", "updated", "tags", "title", "permalink", "draft",
   "publish", "date", "modified", "published", "description", "socialImage", "cssclasses",
   "lang", "enableToc", "фото", "фото_файл", "источник", "источник_фото", "документ",
-  "слаг", "aliases",
+  "слаг", "aliases", "фотокарта",
 ])
 
 const ORDER: Record<string, string[]> = {
@@ -223,7 +224,7 @@ function renderField(key: string, value: unknown, slug: string, lookup: Map<stri
 
 const Infobox: QuartzComponent = (props: QuartzComponentProps) => {
   if (!props) return null
-  const { fileData, allFiles } = props
+  const { fileData, allFiles, displayClass } = props
   const fm = (fileData?.frontmatter ?? {}) as Fm
   const ctype = typeof fm.type === "string" ? (fm.type as string) : ""
   const order = ORDER[ctype]
@@ -247,7 +248,7 @@ const Infobox: QuartzComponent = (props: QuartzComponentProps) => {
   if (keys.length === 0) return null
 
   return (
-    <aside class="tmb-infobox" aria-label="Карточка">
+    <aside class={classNames(displayClass, "tmb-infobox")} aria-label="Карточка">
       <div class="tmb-infobox-type">{TYPE_LABEL[ctype] ?? ctype}</div>
       {keys.map((k) => (
         <div class="tmb-infobox-row" key={k}>

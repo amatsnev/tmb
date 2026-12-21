@@ -13,6 +13,9 @@ from pathlib import Path
 
 import yaml
 
+# libyaml (CSafeLoader) читает frontmatter в разы быстрее; без него — обычный safe_load.
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "данные"
 RAW = ROOT / "raw"
@@ -136,7 +139,7 @@ def split_frontmatter(text: str) -> tuple[dict, str]:
     raw = text[3:end].lstrip("\n")
     body = text[end + 4:].lstrip("\n")
     try:
-        front = yaml.safe_load(raw) or {}
+        front = yaml.load(raw, Loader=_YAML_LOADER) or {}
     except yaml.YAMLError as exc:
         raise CardError(f"нечитаемый YAML: {exc}") from exc
     if not isinstance(front, dict):

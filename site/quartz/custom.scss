@@ -1,4 +1,5 @@
 @use "./base.scss";
+@use "./variables.scss" as *;
 
 // Наши правки поверх темы Quartz.
 
@@ -20,6 +21,17 @@ section[data-footnotes] {
   margin-top: 0.75rem;
 }
 
+// Блок «Фотографии» в карточке объекта: миниатюры в списке не должны занимать
+// пол-экрана — картинка в пункте списка ограничена по ширине и высоте.
+article li img {
+  max-width: 240px;
+  max-height: 160px;
+  width: auto;
+  height: auto;
+  border-radius: 4px;
+  vertical-align: middle;
+}
+
 // Правая колонка на десктопе: sticky-контейнер высотой 100vh с overflow: visible.
 // Инфобокс + миникарта + оглавление + обратные ссылки + граф не влезают в экран,
 // и всё, что ниже сгиба, обрезалось без возможности прокрутить. Даём колонке
@@ -31,5 +43,63 @@ section[data-footnotes] {
     overscroll-behavior: contain;
     scrollbar-width: thin;
     padding-bottom: 3rem;
+  }
+}
+
+// Наши компоненты — <aside>/<div>, а .desktop-only/.mobile-only из Quartz ставят
+// display: initial (для них это inline), из-за чего инфобокс и карта теряют
+// блочную вёрстку. Возвращаем block и прячем ненужную копию.
+.tmb-infobox.desktop-only,
+.tmb-map.desktop-only {
+  display: block;
+}
+
+.tmb-infobox.mobile-only,
+.tmb-map.mobile-only {
+  display: none;
+}
+
+// Ниже десктопа (телефон и планшет) правая колонка Quartz уезжает под статью
+// и там всё равно не помещает инфобокс с картой — на этих ширинах они
+// рендерятся в beforeBody (см. quartz.layout.ts), а в колонке остаются
+// только обратные ссылки и граф.
+@media all and not ($desktop) {
+  .tmb-infobox.desktop-only,
+  .tmb-map.desktop-only {
+    display: none;
+  }
+
+  .tmb-infobox.mobile-only,
+  .tmb-map.mobile-only {
+    display: block;
+  }
+}
+
+// Мобильная раскладка.
+@media all and ($mobile) {
+  // Правая колонка на телефоне у Quartz — flex-строка с flex:1 у детей:
+  // инфобокс, карта, обратные ссылки и граф вставали в ряд по ~100 px и
+  // распирали сетку до 600+ px при экране 390 (страницу резало по ширине).
+  // Остаток колонки — обычный столбец во всю ширину.
+  .page > #quartz-body .sidebar.right {
+    flex-direction: column;
+    align-items: stretch;
+
+    & > * {
+      flex: none;
+      max-height: none;
+      min-width: 0;
+      width: 100%;
+    }
+  }
+
+  // Заголовок сайта в шапке: 28 px в три строки на телефоне.
+  .page-title {
+    font-size: 1.2rem;
+  }
+
+  // Карточка: подписи и значения не должны разъезжаться на узком экране.
+  .tmb-infobox-row {
+    grid-template-columns: 5.4rem 1fr;
   }
 }
