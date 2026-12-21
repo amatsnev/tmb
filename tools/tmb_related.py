@@ -99,7 +99,7 @@ def run(dry_run: bool = False) -> int:
     changed = empty = 0
     for card in cards:
         items = related_for(card, index, on_street)
-        body = BLOCK_RE.sub("\n", card.body).rstrip("\n")
+        body = BLOCK_RE.sub("", card.body).rstrip("\n")
         if not items:
             empty += 1
         else:

@@ -19,6 +19,12 @@ const Map: QuartzComponent = (props: QuartzComponentProps) => {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null
   const assets = pathToRoot(fileData.slug!) + "/static/tmb/leaflet/"
   const title = String(fm.title ?? "")
+  // Утраченное или повреждённое здание на мини-карте — серым маркером.
+  const status = typeof fm["статус"] === "string" ? fm["статус"] : ""
+  const state = ["утрачено", "руинировано", "аварийное", "пострадало"].includes(status)
+    ? status
+    : ""
+  const lost = state === "утрачено" || state === "руинировано"
   const externalHref =
     MAP_PROVIDER === "yandex"
       ? `https://yandex.ru/maps/?ll=${lon}%2C${lat}&z=17&pt=${lon},${lat}`
@@ -31,6 +37,8 @@ const Map: QuartzComponent = (props: QuartzComponentProps) => {
       data-lat={lat}
       data-lon={lon}
       data-title={title}
+      data-state={state}
+      data-lost={lost ? "1" : ""}
       data-assets={assets}
       data-provider={MAP_PROVIDER}
     >

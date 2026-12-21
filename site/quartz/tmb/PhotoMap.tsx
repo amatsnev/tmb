@@ -35,6 +35,7 @@ const PhotoMap: QuartzComponent = (props: QuartzComponentProps) => {
         <div class="tmb-pm-layers">
           <label><input class="tmb-pm-photos" type="checkbox" checked /> наши фото</label>
           <label><input class="tmb-pm-pastvu" type="checkbox" /> слой PastVu</label>
+          <label><input class="tmb-pm-lost" type="checkbox" /> утраченные здания</label>
           <span class="tmb-pm-count"></span>
         </div>
       </div>

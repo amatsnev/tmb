@@ -856,7 +856,7 @@ def build_blocks(dry_run: bool = False) -> int:
             continue
         related = sorted(targets.get(card.title, []),
                          key=lambda c: (_front_year(c.front)[0] or 9999, c.title))
-        body = BLOCK_RE.sub("\n", card.body).rstrip("\n")
+        body = BLOCK_RE.sub("", card.body).rstrip("\n")
         if related:
             with_photos += 1
             lines = [_photo_line(p) for p in related[:8]]
@@ -911,9 +911,35 @@ def _map_entry(card: st.Card) -> dict | None:
     return {k: v for k, v in entry.items() if v not in (None, "", [])}
 
 
+def _lost_entries() -> list[dict]:
+    """Утраченные и повреждённые здания для слоя «Фотокарты»."""
+    out: list[dict] = []
+    for card in st.iter_cards():
+        status = str(card.front.get("статус") or "")
+        if status not in (st.STATUS_GONE | st.STATUS_DAMAGED):
+            continue
+        coords = _coords(card.front.get("координаты"))
+        if not coords:
+            continue
+        raw = str(card.front.get("утрачено_год") or "").strip("~?")
+        m = re.match(r"^(\d{4})", raw)
+        entry = {
+            "title": card.title,
+            "lat": coords[0],
+            "lon": coords[1],
+            "status": status,
+            "year": int(m.group(1)) if m else None,
+            "cause": str(card.front.get("причина_утраты") or "") or None,
+        }
+        out.append({k: v for k, v in entry.items() if v is not None})
+    out.sort(key=lambda e: (e.get("year") or 9999, e["title"]))
+    return out
+
+
 def build_map(dry_run: bool = False) -> int:
-    """`site/static/tmb/photo-map.json`: наши фото + слой-ссылки PastVu."""
+    """`site/static/tmb/photo-map.json`: наши фото + слой-ссылки PastVu + утраченные здания."""
     entries = [e for e in (_map_entry(c) for c in photo_cards()) if e]
+    lost = _lost_entries()
     pastvu: list[dict] = []
     for cid, photo in sorted(_pastvu_cache().items()):
         geo = _coords(photo.get("geo"))
@@ -932,16 +958,18 @@ def build_map(dry_run: bool = False) -> int:
         "zoom": 13,
         "photos": entries,
         "pastvu": pastvu,
+        "lost": lost,
         "generated": st.today(),
     }
     target = st.ROOT / "site" / "static" / "tmb" / "photo-map.json"
     if dry_run:
-        print(f"photo-map.json: фото {len(entries)}, PastVu {len(pastvu)} (не записано)")
+        print(f"photo-map.json: фото {len(entries)}, PastVu {len(pastvu)}, "
+              f"утраченных зданий {len(lost)} (не записано)")
         return 0
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-    print(f"photo-map.json: фото {len(entries)}, слой PastVu {len(pastvu)} → "
-          f"{target.relative_to(st.ROOT)}")
+    print(f"photo-map.json: фото {len(entries)}, слой PastVu {len(pastvu)}, "
+          f"утраченных зданий {len(lost)} → {target.relative_to(st.ROOT)}")
     return 0
 
 

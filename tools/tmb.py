@@ -105,6 +105,12 @@ def _check_card(card: st.Card, problems: list[str]) -> None:
             bad(f"{key}: «{value}» не по формату дат (см. SCHEMA.md)")
     if "статус" in front and str(front["статус"]) not in st.STATUS_VALUES:
         bad(f"статус «{front['статус']}» не из списка {sorted(st.STATUS_VALUES)}")
+    if "причина_утраты" in front and str(front["причина_утраты"]) not in st.LOSS_CAUSES:
+        bad(f"причина_утраты «{front['причина_утраты']}» не из списка {sorted(st.LOSS_CAUSES)}")
+    if ("причина_утраты" in front or "утрачено_год" in front) \
+            and str(front.get("статус") or "") not in st.STATUS_LOSSY:
+        bad("есть причина_утраты или утрачено_год, а статус не про утрату, "
+            "повреждение или перестройку")
     if "координаты" in front:
         coord = front["координаты"]
         ok = (isinstance(coord, list) and len(coord) == 2
@@ -286,6 +292,9 @@ def _render_stats(cards, index, broken) -> str:
     photos = [c for c in cards if c.type == "фотография"]
     photos_file = sum(1 for c in photos if c.front.get("файл"))
     photos_coords = sum(1 for c in photos if c.front.get("координаты"))
+    statuses = collections.Counter(str(c.front.get("статус") or "") for c in cards)
+    gone = sum(statuses.get(s, 0) for s in sorted(st.STATUS_GONE))
+    damaged = sum(statuses.get(s, 0) for s in sorted(st.STATUS_DAMAGED))
     multi_src = 0
     for card in cards:
         sources = set()
@@ -306,6 +315,8 @@ def _render_stats(cards, index, broken) -> str:
         f"- с двумя и более разными источниками: **{multi_src}**",
         f"- с текстом >200 знаков: **{with_body}**",
         f"- фотографий: **{len(photos)}** (с файлом {photos_file}, с координатами {photos_coords})",
+        f"- утрачено: **{gone}**, повреждено (руина, аварийное, пострадало): **{damaged}** "
+        "— см. [[Утраченные здания]]",
         "",
         "| Тип | Карточек |",
         "| --- | --- |",
@@ -380,6 +391,8 @@ def cmd_gen(args) -> int:
     tmb_photo.build_years()
     tmb_photo.build_blocks()
     tmb_photo.build_map()
+    import tmb_status
+    tmb_status.build_lost_page()
     return 0
 
 
@@ -551,6 +564,9 @@ def main(argv=None) -> int:
     if cmd == "collect":
         import tmb_collect
         return tmb_collect.main(argv[1:])
+    if cmd == "persons":
+        import tmb_persons
+        return tmb_persons.main(argv[1:])
     if cmd == "related":
         import tmb_related
         return tmb_related.main(argv[1:])
@@ -560,6 +576,9 @@ def main(argv=None) -> int:
     if cmd == "photo":
         import tmb_photo
         return tmb_photo.main(argv[1:])
+    if cmd == "status":
+        import tmb_status
+        return tmb_status.cli(argv[1:])
     if cmd == "fill":
         import tmb_fill
         return tmb_fill.main(argv[1:])
@@ -607,9 +626,11 @@ def main(argv=None) -> int:
                             ("pastvu", "ссылки на старые фото рядом (PastVu)"),
                             ("telegram", "фото из публичной ленты Telegram-канала"),
                             ("photo", "фотографии: карточки, импорт, карта"),
+                            ("status", "сохранность зданий: отчёт об утрате и запись статуса"),
                             ("streets", "карточки улиц из адресов и ссылки на них"),
                             ("rulers", "правители губернии и епископы из статей Википедии"),
                             ("collect", "сводные таблицы-сборники (должности, хронология)"),
+                            ("persons", "классификация персон: века и сферы занятий (теги)"),
                             ("fill", "шаблонный лид из полей карточки"),
                             ("import", "засев из открытых баз"),
                             ("src", "реестр источников"),

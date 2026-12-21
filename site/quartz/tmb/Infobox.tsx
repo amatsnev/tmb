@@ -86,6 +86,17 @@ const LABELS: Record<string, string> = {
   прежние_названия: "Прежние названия",
   проходит_по: "Проходит по",
   располагалось_в: "Располагалось в",
+  причина_утраты: "Причина утраты",
+  утрачено_год: "Год утраты",
+}
+
+// Статусы сохранности: серый/красный значок вместо обычной строки.
+const STATUS_CLASS: Record<string, string> = {
+  "утрачено": "tmb-status tmb-status-gone",
+  "руинировано": "tmb-status tmb-status-damaged",
+  "аварийное": "tmb-status tmb-status-damaged",
+  "пострадало": "tmb-status tmb-status-damaged",
+  "перестроено": "tmb-status tmb-status-rebuilt",
 }
 
 // Служебное и то, что уже показано в теле карточки (фото, источник-карточка).
@@ -94,6 +105,8 @@ const HIDDEN = new Set([
   "publish", "date", "modified", "published", "description", "socialImage", "cssclasses",
   "lang", "enableToc", "фото", "фото_файл", "источник", "источник_фото", "документ",
   "слаг", "aliases", "фотокарта",
+  // показаны одной строкой внутри «Статус»
+  "причина_утраты", "утрачено_год",
 ])
 
 const ORDER: Record<string, string[]> = {
@@ -153,7 +166,25 @@ function renderInline(text: string, slug: string, lookup: Map<string, string>): 
   return out
 }
 
-function renderField(key: string, value: unknown, slug: string, lookup: Map<string, string>): any {
+function renderField(
+  key: string,
+  value: unknown,
+  slug: string,
+  lookup: Map<string, string>,
+  fm: Fm = {},
+): any {
+  if (key === "статус" && typeof value === "string") {
+    // «утрачено (снос, 2020)» — одной строкой: причина и год утраты отдельными
+    // полями в инфобокс не выводятся, они уже внутри этой строки.
+    const extra: string[] = []
+    if (typeof fm["причина_утраты"] === "string" && fm["причина_утраты"]) {
+      extra.push(String(fm["причина_утраты"]))
+    }
+    if (hasValue(fm["утрачено_год"])) extra.push(String(fm["утрачено_год"]))
+    const text = extra.length > 0 ? `${value} (${extra.join(", ")})` : value
+    const cls = STATUS_CLASS[value]
+    return cls ? <span class={cls}>{text}</span> : <span>{text}</span>
+  }
   if (key === "координаты" && Array.isArray(value) && value.length === 2) {
     const lat = Number(value[0])
     const lon = Number(value[1])
@@ -253,7 +284,7 @@ const Infobox: QuartzComponent = (props: QuartzComponentProps) => {
       {keys.map((k) => (
         <div class="tmb-infobox-row" key={k}>
           <div class="tmb-infobox-label">{LABELS[k] ?? k.replace(/_/g, " ")}</div>
-          <div class="tmb-infobox-value">{renderField(k, fm[k], slug, lookup)}</div>
+          <div class="tmb-infobox-value">{renderField(k, fm[k], slug, lookup, fm)}</div>
         </div>
       ))}
     </aside>

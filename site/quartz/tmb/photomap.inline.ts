@@ -27,18 +27,28 @@ type PastvuEntry = {
   lon: number
 }
 
+type LostEntry = {
+  title: string
+  lat: number
+  lon: number
+  status: string
+  year?: number | null
+  cause?: string
+}
+
 type Payload = {
   center?: [number, number]
   zoom?: number
   photos?: PhotoEntry[]
   pastvu?: PastvuEntry[]
+  lost?: LostEntry[]
 }
 
 type Item = {
   lat: number
   lon: number
   year: number | null
-  kind: "photo" | "pastvu"
+  kind: "photo" | "pastvu" | "lost"
   html: string
   title: string
 }
@@ -160,23 +170,49 @@ function makePastvuItem(entry: PastvuEntry): Item {
   }
 }
 
+function makeLostItem(
+  assetRoot: string,
+  entry: LostEntry,
+  slugFor: (t: string) => string | null,
+): Item {
+  const slug = slugFor(entry.title)
+  const meta = [entry.status, entry.cause, entry.year ? String(entry.year) : ""]
+    .filter(Boolean)
+    .join(", ")
+  const html =
+    '<div class="tmb-pm-popup tmb-pm-popup-lost">' +
+    `<div class="tmb-pm-popup-title">${linkHtml(assetRoot, slug, entry.title)}</div>` +
+    `<div class="tmb-pm-popup-meta">${escapeHtml(meta)}</div>` +
+    "</div>"
+  return {
+    lat: entry.lat,
+    lon: entry.lon,
+    year: typeof entry.year === "number" ? entry.year : null,
+    kind: "lost",
+    title: entry.title,
+    html,
+  }
+}
+
 // --- провайдеры ---------------------------------------------------------
 
-function yandexLayer(
-  ymaps: any,
-  map: any,
-  kind: "photo" | "pastvu",
-): Layer {
+const PRESETS: Record<string, { mark: string; cluster: string }> = {
+  photo: { mark: "islands#blueCircleDotIcon", cluster: "islands#invertedBlueClusterIcons" },
+  pastvu: { mark: "islands#grayCircleDotIcon", cluster: "islands#invertedGrayClusterIcons" },
+  lost: { mark: "islands#brownCircleDotIcon", cluster: "islands#invertedBrownClusterIcons" },
+}
+
+function yandexLayer(ymaps: any, map: any, kind: "photo" | "pastvu" | "lost"): Layer {
   const useCluster = typeof ymaps.Clusterer === "function"
   const collection = useCluster
     ? new ymaps.Clusterer({
-        preset: kind === "photo" ? "islands#invertedBlueClusterIcons" : "islands#invertedGrayClusterIcons",
+        preset: PRESETS[kind].cluster,
         clusterDisableClickZoom: true,
         groupByCoordinates: false,
       })
     : new ymaps.GeoObjectCollection()
   map.geoObjects.add(collection)
-  const preset = kind === "photo" ? "islands#blueCircleDotIcon" : "islands#grayCircleDotIcon"
+  const preset = PRESETS[kind].mark
   return {
     set(items: Item[]) {
       collection.removeAll()
@@ -200,12 +236,14 @@ function yandexLayer(
   }
 }
 
-function leafletLayer(L: any, map: any, kind: "photo" | "pastvu"): Layer {
+function leafletLayer(L: any, map: any, kind: "photo" | "pastvu" | "lost"): Layer {
   const group = L.layerGroup().addTo(map)
   const style =
     kind === "photo"
       ? { radius: 8, color: "#284b63", fillColor: "#284b63", fillOpacity: 0.65, weight: 1.5 }
-      : { radius: 5, color: "#777", fillColor: "#999", fillOpacity: 0.5, weight: 1 }
+      : kind === "lost"
+        ? { radius: 7, color: "#8a5a2b", fillColor: "#b07a45", fillOpacity: 0.35, weight: 1.5, dashArray: "3 3" }
+        : { radius: 5, color: "#777", fillColor: "#999", fillOpacity: 0.5, weight: 1 }
   return {
     set(items: Item[]) {
       group.clearLayers()
@@ -235,6 +273,7 @@ async function setup(node: HTMLElement): Promise<void> {
   const resetEl = node.querySelector<HTMLButtonElement>(".tmb-pm-reset")
   const photosEl = node.querySelector<HTMLInputElement>(".tmb-pm-photos")
   const pastvuEl = node.querySelector<HTMLInputElement>(".tmb-pm-pastvu")
+  const lostEl = node.querySelector<HTMLInputElement>(".tmb-pm-lost")
   if (!canvas || !fromEl || !toEl) return
 
   const root = node.dataset.root || ""
@@ -252,13 +291,14 @@ async function setup(node: HTMLElement): Promise<void> {
   const assetRoot = new URL(root || "./", document.baseURI).href
   const photos = (payload.photos || []).map((e) => makePhotoItem(assetRoot, e, slugFor))
   const pastvu = (payload.pastvu || []).map(makePastvuItem)
+  const lost = (payload.lost || []).map((e) => makeLostItem(assetRoot, e, slugFor))
 
-  if (!photos.length && !pastvu.length) {
+  if (!photos.length && !pastvu.length && !lost.length) {
     say("снимков пока нет: `tmb photo add` или `tmb photo commons`.")
     return
   }
 
-  const years = [...photos, ...pastvu].map((i) => i.year).filter((y): y is number => y != null)
+  const years = [...photos, ...pastvu, ...lost].map((i) => i.year).filter((y): y is number => y != null)
   const minYear = years.length ? Math.min(...years) : 1800
   const maxYear = years.length ? Math.max(...years) : new Date().getFullYear()
   for (const el of [fromEl, toEl]) {
@@ -273,6 +313,7 @@ async function setup(node: HTMLElement): Promise<void> {
 
   let photoLayer: Layer
   let pastvuLayer: Layer
+  let lostLayer: Layer
   let cleanup: (() => void) | undefined
 
   if (provider === "yandex") {
@@ -286,6 +327,7 @@ async function setup(node: HTMLElement): Promise<void> {
     watchYandexStyles()
     photoLayer = yandexLayer(ymaps, map, "photo")
     pastvuLayer = yandexLayer(ymaps, map, "pastvu")
+    lostLayer = yandexLayer(ymaps, map, "lost")
     cleanup = () => map.destroy()
   } else {
     const L = await loadLeaflet(assets)
@@ -296,6 +338,7 @@ async function setup(node: HTMLElement): Promise<void> {
     }).addTo(map)
     photoLayer = leafletLayer(L, map, "photo")
     pastvuLayer = leafletLayer(L, map, "pastvu")
+    lostLayer = leafletLayer(L, map, "lost")
     cleanup = () => map.remove()
   }
   ;(window as any).addCleanup?.(cleanup)
@@ -307,15 +350,23 @@ async function setup(node: HTMLElement): Promise<void> {
   const render = () => {
     const showPhotos = photosEl ? photosEl.checked : true
     const showPastvu = pastvuEl ? pastvuEl.checked : false
+    const showLost = lostEl ? lostEl.checked : false
     const visiblePhotos = showPhotos ? photos.filter(inRange) : []
     const visiblePastvu = showPastvu ? pastvu.filter(inRange) : []
+    const visibleLost = showLost ? lost.filter(inRange) : []
     photoLayer.set(visiblePhotos)
     pastvuLayer.set(visiblePastvu)
+    lostLayer.set(visibleLost)
     if (yearsEl) {
       yearsEl.textContent =
         state.from === state.to ? String(state.from) : `${state.from}–${state.to}`
     }
-    if (countEl) countEl.textContent = `${visiblePhotos.length + visiblePastvu.length} снимков`
+    if (countEl) {
+      const shots = visiblePhotos.length + visiblePastvu.length
+      const parts = [`${shots} снимков`]
+      if (showLost) parts.push(`${visibleLost.length} утраченных зданий`)
+      countEl.textContent = parts.join(", ")
+    }
     say("")
   }
 
@@ -341,6 +392,7 @@ async function setup(node: HTMLElement): Promise<void> {
   toEl.addEventListener("input", clamp)
   photosEl?.addEventListener("change", render)
   pastvuEl?.addEventListener("change", render)
+  lostEl?.addEventListener("change", render)
   resetEl?.addEventListener("click", () => {
     fromEl.value = String(minYear)
     toEl.value = String(maxYear)

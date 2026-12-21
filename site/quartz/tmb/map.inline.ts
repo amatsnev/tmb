@@ -18,16 +18,18 @@ function initYandexMap(node: HTMLElement, canvas: HTMLElement, lat: number, lon:
       persistYandexStyles()
       watchYandexStyles()
       setTimeout(persistYandexStyles, 500)
+      const lost = node.dataset.lost === "1"
+      const state = node.dataset.state || ""
       const placemark = new ymaps.Placemark(
         [lat, lon],
         {},
-        { preset: "islands#darkBlueCircleDotIcon" },
+        { preset: lost ? "islands#grayCircleDotIcon" : "islands#darkBlueCircleDotIcon" },
       )
       map.geoObjects.add(placemark)
       const title = node.dataset.title || ""
       if (title) {
         // у 2.1 всплывающую подсказку задаём свойствами, а не в конструкторе
-        placemark.properties.set("hintContent", title)
+        placemark.properties.set("hintContent", state ? `${title} — ${state}` : title)
       }
       window.addCleanup?.(() => {
         try {
@@ -57,14 +59,13 @@ function initOsmMap(node: HTMLElement, canvas: HTMLElement, lat: number, lon: nu
         maxZoom: 19,
         attribution: "© OpenStreetMap",
       }).addTo(map)
-      const marker = L.circleMarker([lat, lon], {
-        radius: 8,
-        color: "#284b63",
-        weight: 2,
-        fillOpacity: 0.6,
-      }).addTo(map)
+      const lost = node.dataset.lost === "1"
+      const state = node.dataset.state || ""
+      const marker = L.circleMarker([lat, lon], lost
+        ? { radius: 8, color: "#8a8a8a", weight: 2, dashArray: "3 3", fillOpacity: 0.35 }
+        : { radius: 8, color: "#284b63", weight: 2, fillOpacity: 0.6 }).addTo(map)
       const title = node.dataset.title || ""
-      if (title) marker.bindPopup(title)
+      if (title) marker.bindPopup(state ? `${title} — ${state}` : title)
       setTimeout(() => map.invalidateSize(), 200)
       window.addCleanup?.(() => map.remove())
     })

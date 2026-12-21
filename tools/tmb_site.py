@@ -75,13 +75,43 @@ QUARTZ_SRC = st.ROOT / "site" / "quartz"
 SYNC_MANIFEST = QUARTZ_DIR / ".tmb-sync.json"
 
 
+SEARCH_INLINE = QUARTZ_DIR / "quartz" / "components" / "scripts" / "search.inline.ts"
+SEARCH_WS_OLD = "const isWhitespace = code === 32 || code === 9 || code === 10 || code === 13"
+SEARCH_WS_NEW = r"const isWhitespace = !/[\p{L}\p{N}]/u.test(char)"
+
+
+def _patch_search_encoder() -> bool:
+    """Поиск Quartz: разделитель токенов — любой знак, кроме буквы и цифры.
+
+    Вендорский `search.inline.ts` режет текст только по пробелам, поэтому
+    `«Модерн»` в заголовках и тексте — один токен с кавычками, и запрос
+    `модерн` (без ёлочек) его не находит. Меняем условие в энкодере: тогда
+    кавычки, тире, скобки и точки становятся разделителями. Патч идемпотентен
+    и применяется к расходному `/opt/quartz` при каждом `tmb site sync`.
+    """
+    if not SEARCH_INLINE.exists():
+        print("  поиск: нет search.inline.ts — патч пропущен")
+        return False
+    text = SEARCH_INLINE.read_text(encoding="utf-8")
+    if SEARCH_WS_NEW in text:
+        return True
+    if SEARCH_WS_OLD not in text:
+        print("  поиск: шаблон энкодера не найден (новая версия Quartz?) — патч пропущен")
+        return False
+    SEARCH_INLINE.write_text(text.replace(SEARCH_WS_OLD, SEARCH_WS_NEW, 1), encoding="utf-8")
+    print("  поиск: токены делятся по любым не-буквам/цифрам (запрос «модерн» находит «Модерн»)")
+    return True
+
+
 def cmd_sync(args=None) -> int:
     """Разложить наш слой (`site/quartz/`) в /opt/quartz.
 
     В репозитории — свои quartz.config.ts, quartz.layout.ts, пакет quartz/tmb/
     (компоненты, позже плагины) и site/static/ (наши ассеты: Leaflet и т. п.).
     /opt/quartz остаётся расходным: скачал заново — синхронизировал — собрал.
-    Никаких регулярных правок чужих файлов.
+    Единственная правка чужого файла — патч токенизатора поиска при каждом sync
+    (см. `_patch_search_encoder`): без неё запрос без кавычек не находит слова
+    в «ёлочках» — «модерн» не находил «Модерн».
     """
     if not (QUARTZ_DIR / "package.json").exists():
         print("Quartz не установлен: `tmb site init`")
@@ -110,6 +140,8 @@ def cmd_sync(args=None) -> int:
         shutil.copytree(our_static, dst_static, dirs_exist_ok=True)
         copied += sorted("static/" + str(p.relative_to(our_static))
                          for p in our_static.rglob("*") if p.is_file())
+    if _patch_search_encoder():
+        copied.append("patched:quartz/components/scripts/search.inline.ts")
     SYNC_MANIFEST.write_text(json.dumps({
         "source": str(QUARTZ_SRC),
         "files": copied,

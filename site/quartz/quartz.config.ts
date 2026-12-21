@@ -1,6 +1,7 @@
 import { QuartzConfig } from "./quartz/cfg"
 import * as Plugin from "./quartz/plugins"
 import { TmbReferences } from "./quartz/tmb/plugins/references"
+import { TmbRelativeAssets } from "./quartz/tmb/plugins/relativeAssets"
 
 /**
  * Quartz 4 Configuration
@@ -71,6 +72,7 @@ const config: QuartzConfig = {
       Plugin.GitHubFlavoredMarkdown(),
       Plugin.TableOfContents(),
       Plugin.CrawlLinks({ markdownLinkResolution: "shortest" }),
+      TmbRelativeAssets(),
       Plugin.Description(),
       Plugin.Latex({ renderEngine: "katex" }),
       TmbReferences(),
