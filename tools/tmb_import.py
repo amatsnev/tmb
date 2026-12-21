@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import html
 import json
 import re
 import sys
@@ -760,6 +761,140 @@ def import_wikidata_facts(args) -> int:
     return 0
 
 
+
+# --- Соборы.ру: описания храмов -----------------------------------------
+
+SOBORY_URL = "https://sobory.ru/article/?object={}"
+
+
+def fetch_text(url: str, cache_name: str, pause: float = 0.8) -> str:
+    """GET HTML-страницы с кэшем в raw/импорт/."""
+    path = CACHE / cache_name
+    if path.exists():
+        return path.read_text(encoding="utf-8", errors="replace")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    req = urllib.request.Request(url, headers={**UA, "Accept": "text/html"})
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        text = resp.read().decode("utf-8", errors="replace")
+    path.write_text(text, encoding="utf-8")
+    time.sleep(pause)
+    return text
+
+
+def _strip_html(fragment: str) -> str:
+    fragment = re.sub(r"<br\s*/?>", " ", fragment)
+    fragment = re.sub(r"<[^>]+>", " ", fragment)
+    return re.sub(r"\s+", " ", html.unescape(fragment)).strip()
+
+
+def parse_sobory(page: str) -> dict:
+    """Разобрать страницу sobory.ru: вид, статус, атрибуты, описание."""
+    out: dict = {}
+    m = re.search(r'class="attrib_title"[^>]*>(.*?)</span>', page, re.S)
+    if m:
+        out["вид_статус"] = _strip_html(m.group(1))
+    for dt, dd in re.findall(r"<dt>(.*?)</dt>\s*<dd[^>]*>(.*?)</dd>", page, re.S):
+        key = _strip_html(dt).rstrip(":")
+        out[key] = _strip_html(dd)
+    blocks = re.findall(r'class="block_vkladki_content[^"]*"[^>]*>(.*?)</div>', page, re.S)
+    texts = sorted((_strip_html(b) for b in blocks), key=len, reverse=True)
+    out["описание"] = texts[0] if texts and len(texts[0]) > 80 else ""
+    return out
+
+
+def _sobory_ids_by_okn() -> dict[str, str]:
+    """Из данных Викигида: номер ОКН → id на sobory.ru."""
+    pages = {
+        "tambov-1": "Культурное наследие России/Тамбовская область/Тамбов (часть 1)",
+        "tambov-2": "Культурное наследие России/Тамбовская область/Тамбов (часть 2)",
+    }
+    text = "".join(api_wikitext("ru.wikivoyage.org", title, f"wikivoyage/{slug}.json")
+                   for slug, title in pages.items())
+    mapping: dict[str, str] = {}
+    for tpl in find_templates(text, "monument"):
+        params = split_template_params(tpl[2:-2])
+        sobory = (params.get("sobory") or "").strip()
+        if not sobory:
+            continue
+        for key in ("knid-new", "knid"):
+            okn = (params.get(key) or "").strip()
+            if okn:
+                mapping[okn] = sobory
+    return mapping
+
+
+def import_sobory(args) -> int:
+    """Описания храмов с sobory.ru — по полю sobory из данных Викигида."""
+    create_source_cards()
+    src_title = "Соборы.ру"
+    if not st.card_path("источники", src_title).exists():
+        st.write_card("источники", src_title, **{
+            "front": {"type": "источник", "id": st.next_id("I", st.ids_used()), "вид": "база данных",
+                      "библиография": "Соборы.ру — народный каталог православной архитектуры",
+                      "ссылка": "https://sobory.ru/", "статус_обработки": "обработан",
+                      "tags": ["источник"]},
+            "body": "Описания храмов с сайта sobory.ru (данные сообщества).",
+        })
+    mapping = _sobory_ids_by_okn()
+    print(f"sobory: id из Викигида {len(mapping)}")
+    cards = st.iter_cards()
+    by_okn = {str(c.front.get("окн") or ""): c for c in cards if c.front.get("окн")}
+    done = miss = nogu = 0
+    for okn, sid in mapping.items():
+        card = by_okn.get(okn)
+        if card is None:
+            miss += 1
+            continue
+        if "## Соборы.ру" in card.body:
+            continue
+        try:
+            page = fetch_text(SOBORY_URL.format(sid), f"sobory/{sid}.html")
+        except Exception as exc:  # noqa: BLE001
+            print(f"  {sid}: не скачалось ({exc})")
+            continue
+        info = parse_sobory(page)
+        front = card.front
+        changed = False
+        if info.get("Архитектурный стиль") and not front.get("стиль"):
+            front["стиль"] = info["Архитектурный стиль"]
+            changed = True
+        year_raw = (info.get("Год постройки") or "").strip(" .")
+        if year_raw and not front.get("год") and not front.get("датировка_текстом"):
+            year = re.sub(r"[^\d/~]", "", year_raw)
+            if re.fullmatch(r"\d{4}", year):
+                front["год"] = year
+                changed = True
+        if info.get("Престолы") and not front.get("престолы"):
+            front["престолы"] = info["Престолы"]
+            changed = True
+        if info.get("Епархия") and not front.get("епархия"):
+            front["епархия"] = info["Епархия"]
+            changed = True
+        status = info.get("вид_статус", "")
+        if "Действует" in status and not front.get("статус"):
+            front["статус"] = "существует"
+            changed = True
+        descr = info.get("описание") or ""
+        if descr:
+            body = card.body
+            ref = st.next_footnote_label(body)
+            body = st.add_footnote_def(body, ref, f"[[{src_title}]], карточка объекта {sid}.")
+            quote = "\n".join("> " + line for line in [descr] if line.strip())
+            block = (f"## Соборы.ру\n\n{quote}[^{ref}]\n\n")
+            card.body = st.insert_after_prelude(body, block)
+            done += 1
+            if changed:
+                front["updated"] = st.today()
+            card.path.write_text(st.render(st._ordered(front), card.body), encoding="utf-8")
+        else:
+            nogu += 1
+            if changed:
+                front["updated"] = st.today()
+                card.path.write_text(st.render(st._ordered(front), card.body), encoding="utf-8")
+    print(f"sobory: описаний записано {done}, без описания {nogu}, карточек не нашли {miss}")
+    return 0
+
+
 def cli(rest: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="tmb import")
     sub = parser.add_subparsers(dest="what", required=True)
@@ -770,6 +905,7 @@ def cli(rest: list[str]) -> int:
         ("wikipedia", import_wikipedia, "обзорные статьи Википедии"),
         ("wikipedia-lead", import_wikipedia_lead, "лиды статей Википедии в карточки"),
         ("wikidata-facts", import_wikidata_facts, "расширенные факты Викиданных"),
+        ("sobory", import_sobory, "описания храмов с sobory.ru"),
     ):
         p = sub.add_parser(name, help=help_text)
         p.set_defaults(func=func)
