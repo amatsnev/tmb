@@ -7,7 +7,7 @@ wikidata: Q56253578
 tags:
   - персона
 источник: "[[Викиданные]]"
-даты_жизни: "1917/2009"
+даты_жизни: "1917-2009"
 деятельность: дизайнер; художник по текстилю; художник
 фото_файл: Andreeva (Prasolova) Anna soviet textile artist.jpg
 фото: "https://commons.wikimedia.org/wiki/Special:FilePath/Andreeva%20%28Prasolova%29%20Anna%20soviet%20textile%20artist.jpg"

@@ -99,6 +99,10 @@ def cmd_sync(args=None) -> int:
             shutil.rmtree(dst_tmb)
         shutil.copytree(our_tmb, dst_tmb)
         copied += sorted(str(p.relative_to(our_tmb)) for p in our_tmb.rglob("*") if p.is_file())
+    custom_scss = QUARTZ_SRC / "custom.scss"
+    if custom_scss.exists():
+        shutil.copy2(custom_scss, QUARTZ_DIR / "quartz" / "styles" / "custom.scss")
+        copied.append("custom.scss")
     our_static = st.ROOT / "site" / "static"
     if our_static.exists():
         dst_static = QUARTZ_DIR / "quartz" / "static"

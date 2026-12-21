@@ -1,0 +1,21 @@
+@use "./base.scss";
+
+// Наши правки поверх темы Quartz.
+
+// Ссылки-сноски в тексте: теперь ведут на карточку источника, поэтому
+// делаем их заметнее обычной цифры.
+sup a.tmb-ref {
+  color: var(--secondary);
+  text-decoration: none;
+  border-bottom: 1px dotted var(--secondary);
+  padding: 0 1px;
+}
+
+sup a.tmb-ref:hover {
+  background: var(--highlight);
+}
+
+// Список сносок под «## Источники»: без лишнего отступа сверху.
+section[data-footnotes] {
+  margin-top: 0.75rem;
+}

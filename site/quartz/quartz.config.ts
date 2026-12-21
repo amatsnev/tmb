@@ -1,5 +1,6 @@
 import { QuartzConfig } from "./quartz/cfg"
 import * as Plugin from "./quartz/plugins"
+import { TmbReferences } from "./quartz/tmb/plugins/references"
 
 /**
  * Quartz 4 Configuration
@@ -72,6 +73,7 @@ const config: QuartzConfig = {
       Plugin.CrawlLinks({ markdownLinkResolution: "shortest" }),
       Plugin.Description(),
       Plugin.Latex({ renderEngine: "katex" }),
+      TmbReferences(),
     ],
     filters: [Plugin.RemoveDrafts()],
     emitters: [

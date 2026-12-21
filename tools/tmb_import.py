@@ -116,7 +116,7 @@ def parse_year(raw: str) -> tuple[str | None, str | None]:
         return None, None
     m = YEAR_RANGE_RE.match(text)
     if m:
-        return f"{m.group(1)}/{m.group(2)}", None
+        return f"{m.group(1)}-{m.group(2)}", None
     m = re.match(r"^(\d{3,4})-е\b", text)
     if m:
         start = m.group(1)
@@ -705,7 +705,7 @@ def import_wikidata_facts(args) -> int:
                 start_year = _wd_time((quals.get("P580") or [{}])[0]) if quals.get("P580") else None
                 end_year = _wd_time((quals.get("P582") or [{}])[0]) if quals.get("P582") else None
                 if start_year and end_year and start_year != end_year:
-                    span = f"{start_year}/{end_year}"
+                    span = f"{start_year}-{end_year}"
                 elif start_year:
                     span = start_year
                 else:

@@ -95,7 +95,7 @@ def split_span(text: str) -> str | None:
     if not years:
         return None
     if len(years) >= 2 and years[0] != years[-1]:
-        return f"{years[0]}/{years[-1]}"
+        return f"{years[0]}-{years[-1]}"
     return years[0]
 
 
