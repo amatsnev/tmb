@@ -1,20 +1,93 @@
-// Мини-карта в боковой колонке: подтягивает Leaflet из локальных ассетов
-// (/static/tmb/leaflet/) и рисует маркер по координатам из frontmatter.
+// Мини-карта в боковой колонке.
+//
+// Провайдер выбирается в map-config.ts: "yandex" — JavaScript API Яндекс Карт,
+// "osm" — Leaflet с тайлами OpenStreetMap (лежит в /static/tmb/leaflet/).
 //
 // Важно: Quartz при SPA-переходе удаляет из <head> всё без data-persist, поэтому
-// наш <link> на leaflet.css и <script> помечаем data-persist — иначе после перехода
-// скрипт Leaflet уже в window, а стилей нет: панели тайлов перестают быть absolute
+// подключаемые скрипт и стили помечаем data-persist — иначе после перехода
+// скрипт уже загружен, а стилей нет: панели тайлов перестают быть absolute
 // и карта «уезжает» поверх текста.
+
+import { MAP_PROVIDER, YANDEX_API_KEY, YANDEX_API_VERSION } from "./map-config"
 
 declare global {
   interface Window {
     __tmbLeaflet?: Promise<any>
+    __tmbYmaps?: Promise<any>
   }
 }
 
 function absUrl(rel: string): string {
   return new URL(rel, document.baseURI).href
 }
+
+// --- источник подложки: Яндекс -------------------------------------------------
+
+function loadYandex(): Promise<any> {
+  const have = (window as any).ymaps
+  if (have) {
+    return new Promise((resolve) => have.ready(() => resolve(have)))
+  }
+  if (window.__tmbYmaps) return window.__tmbYmaps
+  window.__tmbYmaps = new Promise((resolve, reject) => {
+    const script = document.createElement("script")
+    script.id = "tmb-ymaps-js"
+    script.src =
+      `https://api-maps.yandex.ru/${YANDEX_API_VERSION}/?apikey=${encodeURIComponent(YANDEX_API_KEY)}` +
+      `&lang=ru_RU`
+    script.dataset.persist = ""
+    script.onload = () => {
+      const ym = (window as any).ymaps
+      if (!ym) {
+        window.__tmbYmaps = undefined
+        reject(new Error("ymaps не появился"))
+        return
+      }
+      ym.ready(() => resolve(ym))
+    }
+    script.onerror = () => {
+      window.__tmbYmaps = undefined
+      reject(new Error("ymaps не загрузился: " + script.src))
+    }
+    document.head.appendChild(script)
+  })
+  return window.__tmbYmaps
+}
+
+function initYandexMap(node: HTMLElement, canvas: HTMLElement, lat: number, lon: number) {
+  loadYandex()
+    .then((ymaps: any) => {
+      const map = new ymaps.Map(canvas, {
+        center: [lat, lon],
+        zoom: 16,
+        controls: ["zoomControl"],
+      })
+      const placemark = new ymaps.Placemark(
+        [lat, lon],
+        {},
+        { preset: "islands#darkBlueCircleDotIcon" },
+      )
+      map.geoObjects.add(placemark)
+      const title = node.dataset.title || ""
+      if (title) {
+        // у 2.1 всплывающую подсказку задаём свойствами, а не в конструкторе
+        placemark.properties.set("hintContent", title)
+      }
+      window.addCleanup?.(() => {
+        try {
+          map.destroy()
+        } catch (e) {
+          /* карта уже уничтожена */
+        }
+      })
+    })
+    .catch((err: unknown) => {
+      console.warn("[tmb] Яндекс-карта не инициализирована:", err)
+      node.dataset.tmbMapReady = ""
+    })
+}
+
+// --- источник подложки: OSM (Leaflet) -----------------------------------------
 
 function ensureLeafletCss(assets: string): void {
   const cssId = "tmb-leaflet-css"
@@ -52,6 +125,35 @@ function loadLeaflet(assets: string): Promise<any> {
   return window.__tmbLeaflet
 }
 
+function initOsmMap(node: HTMLElement, canvas: HTMLElement, lat: number, lon: number) {
+  loadLeaflet(node.dataset.assets || "/static/tmb/leaflet/")
+    .then((L: any) => {
+      const map = L.map(canvas, {
+        scrollWheelZoom: false,
+        attributionControl: true,
+        zoomControl: true,
+      }).setView([lat, lon], 16)
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "© OpenStreetMap",
+      }).addTo(map)
+      const marker = L.circleMarker([lat, lon], {
+        radius: 8,
+        color: "#284b63",
+        weight: 2,
+        fillOpacity: 0.6,
+      }).addTo(map)
+      const title = node.dataset.title || ""
+      if (title) marker.bindPopup(title)
+      setTimeout(() => map.invalidateSize(), 200)
+      window.addCleanup?.(() => map.remove())
+    })
+    .catch((err: unknown) => {
+      console.warn("[tmb] карта не инициализирована:", err)
+      node.dataset.tmbMapReady = ""
+    })
+}
+
 function initMaps() {
   const nodes = document.querySelectorAll<HTMLElement>(".tmb-map")
   for (const node of nodes) {
@@ -62,32 +164,11 @@ function initMaps() {
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue
     const canvas = node.querySelector<HTMLElement>(".tmb-map-canvas")
     if (!canvas) continue
-    loadLeaflet(node.dataset.assets || "/static/tmb/leaflet/")
-      .then((L: any) => {
-        const map = L.map(canvas, {
-          scrollWheelZoom: false,
-          attributionControl: true,
-          zoomControl: true,
-        }).setView([lat, lon], 16)
-        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-          maxZoom: 19,
-          attribution: "© OpenStreetMap",
-        }).addTo(map)
-        const marker = L.circleMarker([lat, lon], {
-          radius: 8,
-          color: "#284b63",
-          weight: 2,
-          fillOpacity: 0.6,
-        }).addTo(map)
-        const title = node.dataset.title || ""
-        if (title) marker.bindPopup(title)
-        setTimeout(() => map.invalidateSize(), 200)
-        window.addCleanup?.(() => map.remove())
-      })
-      .catch((err: unknown) => {
-        console.warn("[tmb] карта не инициализирована:", err)
-        node.dataset.tmbMapReady = ""
-      })
+    if (MAP_PROVIDER === "yandex") {
+      initYandexMap(node, canvas, lat, lon)
+    } else {
+      initOsmMap(node, canvas, lat, lon)
+    }
   }
 }
 

@@ -2,6 +2,7 @@ import { QuartzComponent, QuartzComponentConstructor, QuartzComponentProps } fro
 import { pathToRoot } from "../util/path"
 import style from "./map.scss"
 import script from "./map.inline"
+import { MAP_PROVIDER } from "./map-config"
 
 type Fm = Record<string, unknown>
 
@@ -17,6 +18,12 @@ const Map: QuartzComponent = (props: QuartzComponentProps) => {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null
   const assets = pathToRoot(fileData.slug!) + "/static/tmb/leaflet/"
   const title = String(fm.title ?? "")
+  const externalHref =
+    MAP_PROVIDER === "yandex"
+      ? `https://yandex.ru/maps/?ll=${lon}%2C${lat}&z=17&pt=${lon},${lat}`
+      : `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}`
+  const externalLabel =
+    MAP_PROVIDER === "yandex" ? "Открыть в Яндекс Картах" : "Открыть на OpenStreetMap"
   return (
     <div
       class="tmb-map"
@@ -24,15 +31,11 @@ const Map: QuartzComponent = (props: QuartzComponentProps) => {
       data-lon={lon}
       data-title={title}
       data-assets={assets}
+      data-provider={MAP_PROVIDER}
     >
       <div class="tmb-map-canvas"></div>
-      <a
-        class="tmb-map-link external"
-        target="_blank"
-        rel="noopener"
-        href={`https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}`}
-      >
-        Открыть на OpenStreetMap
+      <a class="tmb-map-link external" target="_blank" rel="noopener" href={externalHref}>
+        {externalLabel}
       </a>
     </div>
   )
