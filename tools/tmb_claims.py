@@ -408,6 +408,10 @@ def cmd_claim(rest: list[str]) -> int:
             print(f"нет файла {src}")
             return 1
         records = read_claims(args.slug)
+        for rec in records:
+            rec.setdefault("статус", "кандидат")
+            if not rec.get("id"):
+                rec["id"] = claim_id(rec)
         known = {r.get("id") for r in records}
         added = skipped = bad = 0
         for lineno, line in enumerate(src.read_text(encoding="utf-8").splitlines(), start=1):
