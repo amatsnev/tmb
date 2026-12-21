@@ -83,6 +83,9 @@ def lead_for(card: st.Card, street_counts: dict[str, int]) -> str | None:
 
     if ctype == "персона":
         descr = str(front.get("описание") or "").strip()
+        # у Викиданных описания часто на английском — в русский лид их не берём
+        if descr and not re.search(r"[А-Яа-яЁё]", descr):
+            descr = ""
         if descr:
             parts.append(descr[0].upper() + descr[1:] + ("" if descr.endswith(".") else "."))
         if front.get("даты_жизни"):

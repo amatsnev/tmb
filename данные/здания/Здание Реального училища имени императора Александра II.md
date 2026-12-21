@@ -17,6 +17,7 @@ wikidata: Q106663814
 tags:
   - здание
   - ОКН
+  - здание/Советская
 улицы:
   - "[[Советская улица]]"
 описание: architectural landmark in Tambov, Russia

@@ -17,6 +17,8 @@ wikidata: Q106663603
 tags:
   - здание
   - ОКН
+  - здание/Интернациональная
+  - здание/Красная
 фото: "https://commons.wikimedia.org/wiki/Special:FilePath/%D0%A3%D0%BB.%D0%98%D0%BD%D1%82%D0%B5%D1%80%D0%BD%D0%B0%D1%86%D0%B8%D0%BE%D0%BD%D0%B0%D0%BB%D1%8C%D0%BD%D0%B0%D1%8F%2C43%2C%2022.10.2011%20-%20panoramio.jpg"
 лицензия: CC BY 3.0
 автор_фото: Vadim Zhivotovsky

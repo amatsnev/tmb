@@ -13,7 +13,7 @@ tags:
 ---
 
 <!-- tmb:lead -->
-Association football player. Годы жизни: 1996. Род занятий: футболист.[^1]
+Годы жизни: 1996. Род занятий: футболист.[^1]
 <!-- /tmb:lead -->
 
 Персона из Викиданных: association football player.[^1]

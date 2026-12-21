@@ -15,7 +15,7 @@ tags:
 ---
 
 <!-- tmb:lead -->
-Estonian basketball coach (born 1956). Годы жизни: 1956. Род занятий: тренер.[^1]
+Годы жизни: 1956. Род занятий: тренер.[^1]
 <!-- /tmb:lead -->
 
 Персона из Викиданных: Estonian basketball coach (born 1956).[^1]
