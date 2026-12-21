@@ -1,0 +1,8 @@
+# raw/ — сканы, OCR-тексты, кэш импорта. В git не попадает.
+raw/
+__pycache__/
+*.pyc
+site/public/
+site/.quartz-cache/
+node_modules/
+.venv/

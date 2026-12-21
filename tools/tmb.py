@@ -1,0 +1,437 @@
+#!/usr/bin/env python3
+"""tmb — CLI вики по истории Тамбова.
+
+Команды: validate, links, wanted, mentions, dups, stats, gen, import, src, ocr,
+chunks, claim, site.  Подробности — в SCHEMA.md и README.md.
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import difflib
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import tmb_store as st  # noqa: E402
+
+
+# --- общие помощники ----------------------------------------------------
+
+def _all_cards():
+    return st.iter_cards()
+
+
+def _link_report(cards, index):
+    """Битые ссылки: список (цель, карточка-источник, строка)."""
+    broken = []
+    for card in cards:
+        for target, line in card.links():
+            if st.resolve(target, index) is None:
+                broken.append((target, card, line))
+    return broken
+
+
+AUTO_NOTE = "<!-- tmb:auto — собрано `tmb gen`, руками не править -->"
+
+
+def _write_auto(name: str, title: str, body: str) -> Path:
+    path = st.DATA / "служебное" / (name + ".md")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = (
+        st.dump_front({"type": "список", "aliases": [], "tags": ["служебное"]})
+        + "\n" + AUTO_NOTE + "\n\n# " + title + "\n\n" + body.strip() + "\n"
+    )
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+# --- validate -----------------------------------------------------------
+
+ID_RE = re.compile(r"^([A-Z])-(\d{4})$")
+WD_RE = re.compile(r"^Q\d+$")
+OKN_RE = re.compile(r"^\d+$")
+
+
+def _check_card(card: st.Card, problems: list[str]) -> None:
+    def bad(msg: str) -> None:
+        problems.append(f"{card.rel}: {msg}")
+
+    front = card.front
+    ctype = card.type
+    if not ctype:
+        bad("нет поля type")
+    elif ctype not in st.CLASSES:
+        bad(f"неизвестный type «{ctype}»")
+    elif st.FOLDER_TO_TYPE.get(card.folder) != ctype:
+        bad(f"папка «{card.folder}» не соответствует type «{ctype}»")
+    cid = card.id
+    if not cid:
+        bad("нет поля id")
+    else:
+        m = ID_RE.match(cid)
+        if not m:
+            bad(f"id «{cid}» не вида Б-0001")
+        elif ctype in st.CLASSES and m.group(1) != st.CLASSES[ctype][1]:
+            bad(f"id «{cid}» с префиксом {m.group(1)}, а для «{ctype}» нужен {st.CLASSES[ctype][1]}")
+    for key in ("created", "updated"):
+        if key in front and not st.DATE_RE.match(str(front[key])):
+            bad(f"{key}: странная дата «{front[key]}»")
+    for key in st.DATE_FIELDS & set(front):
+        value = front[key]
+        if isinstance(value, int) and 1000 <= value <= 2200:
+            continue
+        if isinstance(value, str) and st.DATE_RE.match(value):
+            continue
+        if value not in ("", None):
+            bad(f"{key}: «{value}» не по формату дат (см. SCHEMA.md)")
+    if "статус" in front and str(front["статус"]) not in st.STATUS_VALUES:
+        bad(f"статус «{front['статус']}» не из списка {sorted(st.STATUS_VALUES)}")
+    if "координаты" in front:
+        coord = front["координаты"]
+        ok = (isinstance(coord, list) and len(coord) == 2
+              and all(isinstance(x, (int, float)) for x in coord)
+              and -90 <= float(coord[0]) <= 90 and -180 <= float(coord[1]) <= 180)
+        if not ok:
+            bad(f"координаты «{coord}» — нужен список [широта, долгота]")
+    if "wikidata" in front and not WD_RE.match(str(front["wikidata"])):
+        bad(f"wikidata «{front['wikidata']}» не вида Q123")
+    if "окн" in front and not OKN_RE.match(str(front["окн"])):
+        bad(f"окн «{front['окн']}» должен быть из цифр")
+    if "aliases" in front and not isinstance(front["aliases"], list):
+        bad("aliases должен быть списком")
+    if not card.body.strip():
+        bad("пустое тело карточки")
+
+
+def cmd_validate(args) -> int:
+    cards = _all_cards()
+    problems: list[str] = []
+    seen_titles: dict[str, str] = {}
+    seen_ids: dict[str, str] = {}
+    for card in cards:
+        try:
+            _check_card(card, problems)
+        except st.CardError as exc:
+            problems.append(f"{card.rel}: {exc}")
+            continue
+        key = st.title_key(card.title)
+        if key in seen_titles:
+            problems.append(f"{card.rel}: имя совпадает с {seen_titles[key]}")
+        seen_titles[key] = card.rel
+        if card.id:
+            if card.id in seen_ids:
+                problems.append(f"{card.rel}: id {card.id} уже у {seen_ids[card.id]}")
+            seen_ids[card.id] = card.rel
+    if problems:
+        print(f"ПРОБЛЕМЫ: {len(problems)}")
+        for line in problems[:400]:
+            print("  ", line)
+        if len(problems) > 400:
+            print(f"   … ещё {len(problems) - 400}")
+        return 1
+    print(f"ок: {len(cards)} карточек, проблем нет")
+    return 0
+
+
+# --- links --------------------------------------------------------------
+
+def cmd_links(args) -> int:
+    cards = _all_cards()
+    index = st.build_index(cards)
+    broken = _link_report(cards, index)
+    # Красная ссылка в теле — норма (очередь на написание). А вот ссылка
+    # в свойстве frontmatter должна вести на существующую карточку — это ошибка.
+    hard = [item for item in broken if item[2] == 0]
+    if not broken:
+        print(f"ок: {len(cards)} карточек, все ссылки на месте")
+        return 0
+    by_target = collections.defaultdict(list)
+    for target, card, line in broken:
+        by_target[target].append((card.title, line))
+    print(f"ссылок на несуществующие карточки: {len(broken)} "
+          f"(целей {len(by_target)}), из них в свойствах frontmatter: {len(hard)}")
+    for target, refs in sorted(by_target.items(), key=lambda kv: -len(kv[1]))[:args.show]:
+        where = ", ".join(f"{t}:{n}" if n else t for t, n in refs[:3])
+        extra = f" (+{len(refs) - 3})" if len(refs) > 3 else ""
+        print(f"  {target}  ← {len(refs)}: {where}{extra}")
+    if hard:
+        print("ОШИБКА: ссылки в свойствах должны вести на существующие карточки:")
+        for target, card, _ in hard[:args.show]:
+            print(f"  {card.rel}: [[{target}]]")
+        return 1
+    return 0
+
+
+# --- wanted / gen -------------------------------------------------------
+
+def _wanted_data(cards, index):
+    counts: dict[str, list[str]] = collections.defaultdict(list)
+    for card in cards:
+        for target, _line in card.links():
+            if st.resolve(target, index) is None:
+                name = target.replace("\\", "/").split("/")[-1].replace(".md", "").strip()
+                counts[name].append(card.title)
+    return counts
+
+
+def _render_wanted(counts) -> str:
+    if not counts:
+        return "Красных ссылок нет — все упомянутые сущности описаны."
+    rows = sorted(counts.items(), key=lambda kv: (-len(set(kv[1])), kv[0]))
+    total = sum(len(v) for v in counts.values())
+    out = [f"Всего красных ссылок: {total}, уникальных целей: {len(rows)}. "
+           "Отсортировано по числу упоминаний.", ""]
+    out += ["| Страница, которой нет | Упоминаний | Где встречается |", "| --- | --- | --- |"]
+    for name, refs in rows:
+        uniq = sorted(set(refs))
+        where = ", ".join(f"[[{t}]]" for t in uniq[:3])
+        if len(uniq) > 3:
+            where += f" и ещё {len(uniq) - 3}"
+        out.append(f"| {name} | {len(refs)} | {where} |")
+    return "\n".join(out)
+
+
+def cmd_wanted(args) -> int:
+    cards = _all_cards()
+    index = st.build_index(cards)
+    counts = _wanted_data(cards, index)
+    path = _write_auto("Нужные страницы", "Нужные страницы", _render_wanted(counts))
+    print(f"нужных страниц: {len(counts)} (ссылок {sum(len(v) for v in counts.values())}) → {path.relative_to(st.ROOT)}")
+    for name, refs in sorted(counts.items(), key=lambda kv: -len(kv[1]))[:args.show]:
+        print(f"  {len(refs):>3}  {name}")
+    return 0
+
+
+def _render_stats(cards, index, broken) -> str:
+    by_type = collections.Counter(c.type for c in cards)
+    links = sum(len(c.links()) for c in cards)
+    with_src = sum(1 for c in cards if "## Источники" in c.body or "[^" in c.body)
+    with_body = sum(1 for c in cards if len(c.body) > 200)
+    cited = sum(len(re.findall(r"\[\^", c.body)) for c in cards)
+    inbound = collections.Counter()
+    for card in cards:
+        for target, _ in card.links():
+            resolved = st.resolve(target, index)
+            if resolved is not None:
+                inbound[resolved.title] += 1
+    out = [
+        f"Карточек: **{len(cards)}**, викиссылок: **{links}**, битых: **{len(broken)}**.",
+        f"С источниками: **{with_src}** ({with_src * 100 // max(len(cards), 1)}%), сносок: **{cited}**.",
+        f"С текстом (>200 знаков): **{with_body}**.",
+        "",
+        "| Тип | Карточек |",
+        "| --- | --- |",
+    ]
+    for ctype, n in by_type.most_common():
+        out.append(f"| {ctype} | {n} |")
+    out += ["", "## Самые цитируемые", "", "| Карточка | Входящих ссылок |", "| --- | --- |"]
+    for title, n in inbound.most_common(20):
+        out.append(f"| [[{title}]] | {n} |")
+    return "\n".join(out)
+
+
+def _render_conflicts() -> str:
+    rows = []
+    for path in sorted(st.EXTRACTS.glob("*.jsonl")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            import json
+            rec = json.loads(line)
+            if rec.get("статус") == "спорно":
+                rows.append((path.stem, rec))
+    if not rows:
+        return ("Спорных утверждений нет. Сюда попадают строки из `извлечения/*.jsonl` "
+                "со `статус: спорно` (противоречат уже принятому факту).")
+    out = ["| Источник | Субъект | Признак | Значение | Цитата |", "| --- | --- | --- | --- | --- |"]
+    for slug, rec in rows:
+        out.append(
+            f"| {slug} | {rec.get('subject', '')} | {rec.get('predicate', '')} | "
+            f"{rec.get('value', '')} | {(rec.get('цитата') or '')[:120]} |"
+        )
+    return "\n".join(out)
+
+
+def _render_catalog(cards) -> str:
+    by_type = collections.defaultdict(list)
+    for card in cards:
+        by_type[card.type].append(card.title)
+    out = []
+    for ctype in st.CLASSES:
+        titles = sorted(by_type.get(ctype, []))
+        if not titles:
+            continue
+        out.append(f"## {ctype.capitalize()} ({len(titles)})")
+        out.append("")
+        out.append(", ".join(f"[[{t}]]" for t in titles))
+        out.append("")
+    return "\n".join(out)
+
+
+def cmd_gen(args) -> int:
+    cards = _all_cards()
+    index = st.build_index(cards)
+    broken = _link_report(cards, index)
+    counts = _wanted_data(cards, index)
+    written = [
+        _write_auto("Нужные страницы", "Нужные страницы", _render_wanted(counts)),
+        _write_auto("Статистика", "Статистика вики", _render_stats(cards, index, broken)),
+        _write_auto("Спорное", "Спорное", _render_conflicts()),
+        _write_auto("Каталог", "Каталог", _render_catalog(cards)),
+    ]
+    for path in written:
+        print("записано:", path.relative_to(st.ROOT))
+    return 0
+
+
+def cmd_stats(args) -> int:
+    cards = _all_cards()
+    index = st.build_index(cards)
+    broken = _link_report(cards, index)
+    counts = _wanted_data(cards, index)
+    print(f"карточек: {len(cards)}, ссылок: {sum(len(c.links()) for c in cards)}, "
+          f"битых: {len(broken)}, красных целей: {len(counts)}")
+    for ctype, n in collections.Counter(c.type for c in cards).most_common():
+        print(f"  {n:>5}  {ctype}")
+    return 0
+
+
+# --- dups ---------------------------------------------------------------
+
+def cmd_dups(args) -> int:
+    cards = _all_cards()
+    by_type = collections.defaultdict(list)
+    for card in cards:
+        by_type[card.type].append(card.title)
+    found = 0
+    for ctype, titles in by_type.items():
+        for i, a in enumerate(titles):
+            for b in titles[i + 1:]:
+                ratio = difflib.SequenceMatcher(None, st.title_key(a), st.title_key(b)).ratio()
+                if ratio >= args.cutoff:
+                    print(f"  похожи ({ratio:.2f}, {ctype}): «{a}» ~ «{b}»")
+                    found += 1
+    # одинаковый wikidata у разных карточек — верный признак дубля
+    by_wd = collections.defaultdict(list)
+    for card in cards:
+        if card.front.get("wikidata"):
+            by_wd[str(card.front["wikidata"])].append(card.title)
+    for qid, titles in by_wd.items():
+        if len(titles) > 1:
+            print(f"  один wikidata {qid}: " + ", ".join(titles))
+            found += 1
+    print(f"похожих пар: {found}")
+    return 1 if found and args.strict else 0
+
+
+# --- mentions (викификатор) ---------------------------------------------
+
+def _names_for_mentions(cards, index):
+    names = {}
+    for card in cards:
+        names[card.title] = card.title
+        for alias in st._aliases(card.front):
+            if len(alias) >= 5:
+                names.setdefault(alias, card.title)
+    # длинные имена раньше коротких: «Мозгалевский Евгений» съест «Мозгалевский»
+    items = sorted(names.items(), key=lambda kv: -len(kv[0]))
+    return items, names
+
+
+def cmd_mentions(args) -> int:
+    cards = _all_cards()
+    index = st.build_index(cards)
+    items, names = _names_for_mentions(cards, index)
+    pattern = re.compile("|".join(re.escape(n) for n, _ in items))
+    lookup = {st.title_key(n): t for n, t in items}
+    report: list[tuple[str, str, int]] = []
+    for card in cards:
+        seen: set[str] = set()
+        body = re.sub(r"\[\[[^\]]*\]\]", lambda m: " " * len(m.group(0)), card.body)
+        for m in pattern.finditer(body):
+            target = lookup[st.title_key(m.group(0))]
+            if target == card.title or target in seen:
+                continue
+            if "\n" in body[max(0, m.start() - 0):m.end()]:
+                continue
+            seen.add(target)
+            report.append((card.title, target, m.start(0)))
+    by_card = collections.defaultdict(list)
+    for src, target, _ in report:
+        by_card[src].append(target)
+    lines = ["| Карточка | Стоит сослаться на |", "| --- | --- |"]
+    for src in sorted(by_card):
+        links = ", ".join(f"[[{t}]]" for t in sorted(set(by_card[src]))[:8])
+        lines.append(f"| [[{src}]] | {links} |")
+    body = "\n".join(lines) if report else "Незалинкованных упоминаний не найдено."
+    if report:
+        _write_auto("Викификатор", "Викификатор", body)
+    print(f"незалинкованных упоминаний: {len(report)} в {len(by_card)} карточках")
+    for src in list(sorted(by_card, key=lambda s: -len(by_card[s])))[:args.show]:
+        print(f"  {src}: " + ", ".join(sorted(set(by_card[src]))[:6]))
+    if report:
+        print("отчёт: данные/служебное/Викификатор.md")
+    return 0
+
+
+# --- разбор аргументов --------------------------------------------------
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="tmb", description="Вики по истории Тамбова")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("validate", help="проверить frontmatter и имена")
+    p.set_defaults(func=cmd_validate)
+
+    p = sub.add_parser("links", help="битые викиссылки")
+    p.add_argument("--show", type=int, default=40)
+    p.set_defaults(func=cmd_links)
+
+    p = sub.add_parser("wanted", help="красные ссылки → служебное/Нужные страницы.md")
+    p.add_argument("--show", type=int, default=20)
+    p.set_defaults(func=cmd_wanted)
+
+    p = sub.add_parser("gen", help="пересобрать служебное/*")
+    p.set_defaults(func=cmd_gen)
+
+    p = sub.add_parser("stats", help="счётчики")
+    p.set_defaults(func=cmd_stats)
+
+    p = sub.add_parser("dups", help="похожие названия и общие wikidata")
+    p.add_argument("--cutoff", type=float, default=0.87)
+    p.add_argument("--strict", action="store_true")
+    p.set_defaults(func=cmd_dups)
+
+    p = sub.add_parser("mentions", help="найти незалинкованные упоминания")
+    p.add_argument("--show", type=int, default=15)
+    p.set_defaults(func=cmd_mentions)
+
+    # остальные команды — в отдельных модулях
+    for name, help_text in (("import", "засев из открытых баз"),
+                            ("src", "реестр источников"),
+                            ("ocr", "PDF → текст по страницам"),
+                            ("chunks", "нарезка текста для LLM"),
+                            ("claim", "утверждения из источников"),
+                            ("site", "сборка сайта")):
+        p = sub.add_parser(name, help=help_text)
+        p.add_argument("rest", nargs=argparse.REMAINDER)
+
+    args = parser.parse_args(argv)
+    if args.cmd == "import":
+        import tmb_import
+        return tmb_import.cli(args.rest)
+    if args.cmd in ("src", "ocr", "chunks", "claim"):
+        import tmb_claims
+        return tmb_claims.cli(args.cmd, args.rest)
+    if args.cmd == "site":
+        import tmb_site
+        return tmb_site.cli(args.rest)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

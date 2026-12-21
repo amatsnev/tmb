@@ -1,0 +1,8 @@
+#!/bin/sh
+# Проверки вики перед коммитом. Красные ссылки в тексте — норма (очередь на
+# написание), а вот ошибки frontmatter, ссылки в свойствах и дубли блокируют коммит.
+set -e
+cd "$(git rev-parse --show-toplevel)"
+python3 tools/tmb.py validate
+python3 tools/tmb.py links --show 10 >/dev/null || python3 tools/tmb.py links --show 10
+python3 tools/tmb.py dups --cutoff 0.95
