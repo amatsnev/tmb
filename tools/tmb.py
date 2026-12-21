@@ -395,6 +395,23 @@ def cmd_mentions(args) -> int:
 # --- разбор аргументов --------------------------------------------------
 
 def main(argv=None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    cmd = argv[0] if argv else ""
+    # Модули со своими подкомандами разбирают аргументы сами: argparse верхнего
+    # уровня съел бы их флаги (--dry-run, --слаг, --файл).
+    if cmd in ("streets", "rulers"):
+        import tmb_enrich
+        return tmb_enrich.cli(argv)
+    if cmd == "import":
+        import tmb_import
+        return tmb_import.cli(argv[1:])
+    if cmd in ("src", "ocr", "chunks", "claim"):
+        import tmb_claims
+        return tmb_claims.cli(cmd, argv[1:])
+    if cmd == "site":
+        import tmb_site
+        return tmb_site.cli(argv[1:])
+
     parser = argparse.ArgumentParser(prog="tmb", description="Вики по истории Тамбова")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -424,26 +441,21 @@ def main(argv=None) -> int:
     p.add_argument("--show", type=int, default=15)
     p.set_defaults(func=cmd_mentions)
 
-    # остальные команды — в отдельных модулях
-    for name, help_text in (("import", "засев из открытых баз"),
+    # Команды, которые разбирают аргументы в своих модулях (см. выше).
+    for name, help_text in (("streets", "карточки улиц из адресов и ссылки на них"),
+                            ("rulers", "правители губернии и епископы из статей Википедии"),
+                            ("import", "засев из открытых баз"),
                             ("src", "реестр источников"),
                             ("ocr", "PDF → текст по страницам"),
                             ("chunks", "нарезка текста для LLM"),
                             ("claim", "утверждения из источников"),
                             ("site", "сборка сайта")):
-        p = sub.add_parser(name, help=help_text)
-        p.add_argument("rest", nargs=argparse.REMAINDER)
+        sub.add_parser(name, help=help_text, add_help=False)
 
     args = parser.parse_args(argv)
-    if args.cmd == "import":
-        import tmb_import
-        return tmb_import.cli(args.rest)
-    if args.cmd in ("src", "ocr", "chunks", "claim"):
-        import tmb_claims
-        return tmb_claims.cli(args.cmd, args.rest)
-    if args.cmd == "site":
-        import tmb_site
-        return tmb_site.cli(args.rest)
+    if not hasattr(args, "func"):
+        print(f"у команды «{args.cmd}» свои флаги: tmb {args.cmd} --help")
+        return 0
     return args.func(args)
 
 
