@@ -356,6 +356,36 @@ def _dup_core(title: str) -> str:
     return ADDR_SUFFIX_RE.sub("", title).strip().lower()
 
 
+def _similar_cores(cores: set[str], cutoff: float) -> set[frozenset[str]]:
+    """Пары ядер имён, у которых ratio >= cutoff.
+
+    Сравниваются только уникальные ядра: сотни карточек «Жилой дом (адрес)»
+    дают одно ядро. Отсечки по длине и по составу букв — те же верхние
+    границы, что у difflib (real_quick_ratio, quick_ratio), только считается
+    без создания SequenceMatcher на каждую пару; результат от этого не меняется.
+    """
+    found: set[frozenset[str]] = set()
+    items = sorted(cores)
+    counts = {item: collections.Counter(item) for item in items}
+    for i, core_a in enumerate(items):
+        ca = counts[core_a]
+        for core_b in items[i + 1:]:
+            cb = counts[core_b]
+            total = len(core_a) + len(core_b)
+            # M ≤ min(длин): ratio = 2·M/(la+lb) ≤ real_quick_ratio
+            if 2 * min(len(core_a), len(core_b)) / total < cutoff:
+                continue
+            # M ≤ |общие буквы| (с учётом кратности): верхняя граница quick_ratio
+            small, big = (ca, cb) if len(ca) <= len(cb) else (cb, ca)
+            common = sum(min(n, big.get(ch, 0)) for ch, n in small.items())
+            if 2 * common / total < cutoff:
+                continue
+            sm = difflib.SequenceMatcher(None, core_a, core_b)
+            if sm.ratio() >= cutoff:
+                found.add(frozenset((core_a, core_b)))
+    return found
+
+
 def cmd_dups(args) -> int:
     cards = _all_cards()
     by_type = collections.defaultdict(list)
@@ -363,14 +393,17 @@ def cmd_dups(args) -> int:
         by_type[card.type].append(card.title)
     found = 0
     for ctype, titles in by_type.items():
-        cores = [(t, _dup_core(t)) for t in titles]
-        for i, (title_a, core_a) in enumerate(cores):
-            for title_b, core_b in cores[i + 1:]:
+        cores = {title: _dup_core(title) for title in titles}
+        similar = _similar_cores(set(cores.values()), args.cutoff)
+        for i, title_a in enumerate(titles):
+            core_a = cores[title_a]
+            for title_b in titles[i + 1:]:
+                core_b = cores[title_b]
                 # Разные адреса одного и того же «Жилой дом» — это не дубль.
-                if core_a == core_b and title_a != title_b:
+                if core_a == core_b:
                     continue
-                ratio = difflib.SequenceMatcher(None, core_a, core_b).ratio()
-                if ratio >= args.cutoff:
+                if frozenset((core_a, core_b)) in similar:
+                    ratio = difflib.SequenceMatcher(None, core_a, core_b).ratio()
                     print(f"  похожи ({ratio:.2f}, {ctype}): «{title_a}» ~ «{title_b}»")
                     found += 1
     # одинаковый wikidata у разных карточек — верный признак дубля
@@ -452,6 +485,9 @@ def main(argv=None) -> int:
     if cmd == "related":
         import tmb_related
         return tmb_related.main(argv[1:])
+    if cmd == "pastvu":
+        import tmb_pastvu
+        return tmb_pastvu.main(argv[1:])
     if cmd == "fill":
         import tmb_fill
         return tmb_fill.main(argv[1:])
@@ -496,6 +532,7 @@ def main(argv=None) -> int:
 
     # Команды, которые разбирают аргументы в своих модулях (см. выше).
     for name, help_text in (("related", "секция «Связанное» из frontmatter"),
+                            ("pastvu", "ссылки на старые фото рядом (PastVu)"),
                             ("streets", "карточки улиц из адресов и ссылки на них"),
                             ("rulers", "правители губернии и епископы из статей Википедии"),
                             ("collect", "сводные таблицы-сборники (должности, хронология)"),

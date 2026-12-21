@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Unit tests for the dups helpers in tools/tmb.py (stdlib unittest)."""
+from __future__ import annotations
+
+import difflib
+import random
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+
+import tmb  # noqa: E402
+
+
+def brute_force(cores: set[str], cutoff: float) -> set[frozenset[str]]:
+    """Reference implementation: every pair through SequenceMatcher.ratio()."""
+    items = sorted(cores)
+    found = set()
+    for i, core_a in enumerate(items):
+        for core_b in items[i + 1:]:
+            if difflib.SequenceMatcher(None, core_a, core_b).ratio() >= cutoff:
+                found.add(frozenset((core_a, core_b)))
+    return found
+
+
+class DupCoreTest(unittest.TestCase):
+    def test_strips_address_suffix(self):
+        self.assertEqual(tmb._dup_core("Жилой дом (Советская улица, 5)"), "жилой дом")
+        self.assertEqual(tmb._dup_core("Торговая лавка (ул. Коммунальная, 20)"),
+                         "торговая лавка")
+        self.assertEqual(tmb._dup_core("Здание женской гимназии"), "здание женской гимназии")
+
+    def test_keeps_non_address_parentheses(self):
+        self.assertEqual(tmb._dup_core("Никольская церковь (Тамбов)"),
+                         "никольская церковь (тамбов)")
+
+
+class SimilarCoresTest(unittest.TestCase):
+    def test_matches_brute_force_on_fixed_sample(self):
+        cores = {
+            "тарабанская улица", "тамбовская улица", "московская улица",
+            "носовская улица", "жилой дом", "жилой дом с магазином",
+            "пакгауз-1", "пакгауз-2", "флигель лечебницы (левый)",
+            "флигель лечебницы (правый)", "ницше", "",
+        }
+        cores.discard("")
+        for cutoff in (0.5, 0.7, 0.87, 0.95):
+            with self.subTest(cutoff=cutoff):
+                self.assertEqual(tmb._similar_cores(cores, cutoff),
+                                 brute_force(cores, cutoff))
+
+    def test_matches_brute_force_on_random_strings(self):
+        rng = random.Random(20261221)
+        alphabet = "абвгдежзиклмнопрстуфхцчшщыэюя 0123456789"
+        for round_no in range(20):
+            cores = set()
+            while len(cores) < 25:
+                length = rng.randint(2, 14)
+                text = "".join(rng.choice(alphabet) for _ in range(length)).strip()
+                if text:
+                    cores.add(text)
+            for cutoff in (0.6, 0.8, 0.87):
+                with self.subTest(round_no=round_no, cutoff=cutoff):
+                    self.assertEqual(tmb._similar_cores(cores, cutoff),
+                                     brute_force(cores, cutoff))
+
+    def test_short_cores_and_boundary(self):
+        cores = {"a", "aa", "ab", "abc", "abcd"}
+        for cutoff in (0.75, 0.8, 0.87, 1.0):
+            with self.subTest(cutoff=cutoff):
+                self.assertEqual(tmb._similar_cores(cores, cutoff),
+                                 brute_force(cores, cutoff))
+
+    def test_identical_strings_are_not_pairs(self):
+        # Same core is deduplicated by the set; a core never pairs with itself.
+        self.assertEqual(tmb._similar_cores({"жилой дом"}, 0.8), set())
+
+
+if __name__ == "__main__":
+    unittest.main()

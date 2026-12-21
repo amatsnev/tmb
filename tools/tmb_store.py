@@ -149,20 +149,25 @@ def read_card(path: Path) -> Card:
     return Card(path=path, front=front, body=body)
 
 
+def card_paths(folders: list[str] | None = None) -> list[Path]:
+    """Пути карточек дерева данные/ в порядке обхода."""
+    paths: list[Path] = []
+    for path in sorted(DATA.rglob("*.md")):
+        if path.parent.name not in FOLDER_TO_TYPE:
+            continue
+        if folders and path.parent.name not in folders:
+            continue
+        paths.append(path)
+    return paths
+
+
 def iter_cards(folders: list[str] | None = None) -> list[Card]:
     """Все карточки дерева данные/ (служебное/ не входит — там генерируемое).
 
     Читаются только папки классов из CLASSES: главная страница `данные/index.md`
     и служебные файлы карточками не считаются.
     """
-    cards: list[Card] = []
-    for path in sorted(DATA.rglob("*.md")):
-        if path.parent.name not in FOLDER_TO_TYPE:
-            continue
-        if folders and path.parent.name not in folders:
-            continue
-        cards.append(read_card(path))
-    return cards
+    return [read_card(path) for path in card_paths(folders)]
 
 
 def build_index(cards: list[Card]) -> dict[str, Card]:
