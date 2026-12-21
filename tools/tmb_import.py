@@ -699,6 +699,27 @@ COMMONS_API = "https://commons.wikimedia.org/w/api.php"
 RUWIKI_API = "https://ru.wikipedia.org/w/api.php"
 
 
+MONTHS = {"january": 1, "february": 2, "march": 3, "april": 4, "may": 5, "june": 6,
+          "july": 7, "august": 8, "september": 9, "october": 10, "november": 11, "december": 12}
+
+
+def clean_photo_date(raw: str) -> str | None:
+    """Привести дату съёмки из Викисклада к формату SCHEMA: 2011, 2011-10-22."""
+    text = str(raw).strip()
+    if not text:
+        return None
+    m = re.search(r"(\d{4})-(\d{2})-(\d{2})", text)
+    if m:
+        return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+    m = re.search(r"(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})", text)
+    if m and m.group(2).lower() in MONTHS:
+        return f"{m.group(3)}-{MONTHS[m.group(2).lower()]:02d}-{int(m.group(1)):02d}"
+    m = re.search(r"(\d{4})", text)
+    if m:
+        return m.group(1)
+    return None
+
+
 def _imageinfo(site_api: str, names: list[str], cache_prefix: str) -> dict[str, dict]:
     """Метаданные файлов: {имя файла без File:: {url, лицензия, автор, дата}}.
 
@@ -732,7 +753,8 @@ def _imageinfo(site_api: str, names: list[str], cache_prefix: str) -> dict[str, 
 
             name = page["title"].split(":", 1)[1]
             out[name] = {"url": info.get("url", ""), "лицензия": val("LicenseShortName"),
-                         "автор_фото": val("Artist"), "дата_съёмки": val("DateTimeOriginal")}
+                         "автор_фото": val("Artist"),
+                         "дата_съёмки": clean_photo_date(val("DateTimeOriginal")) or ""}
     return out
 
 
@@ -770,6 +792,8 @@ def import_commons(args) -> int:
                 front["автор_фото"] = meta["автор_фото"][:200]
             if meta["дата_съёмки"]:
                 front["дата_съёмки"] = meta["дата_съёмки"][:60]
+            else:
+                front.pop("дата_съёмки", None)
             front["источник_фото"] = f"[[{src}]]"
             if "![" not in card.body:
                 card.body = f"![{card.title}]({front['фото']})\n\n{card.body}"

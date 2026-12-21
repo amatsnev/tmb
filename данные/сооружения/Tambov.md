@@ -11,7 +11,14 @@ tags:
   - 52.7
   - 41.3667
 фото_файл: Tupolev Tu-134UB-L, Russia - Air Force AN1423306.jpg
+фото: "https://commons.wikimedia.org/wiki/Special:FilePath/Tupolev%20Tu-134UB-L%2C%20Russia%20-%20Air%20Force%20AN1423306.jpg"
+лицензия: CC BY-SA 3.0
+автор_фото: parfaits
+дата_съёмки: "2008-05-24"
+источник_фото: "[[Викисклад]]"
 ---
+
+![Tambov](https://commons.wikimedia.org/wiki/Special:FilePath/Tupolev%20Tu-134UB-L%2C%20Russia%20-%20Air%20Force%20AN1423306.jpg)
 
 Сооружение из Викиданных: air base.[^1]
 

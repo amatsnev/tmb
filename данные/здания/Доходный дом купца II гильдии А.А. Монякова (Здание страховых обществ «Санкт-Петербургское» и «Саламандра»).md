@@ -17,7 +17,14 @@ wikidata: Q106663790
 tags:
   - здание
   - ОКН
+фото: "https://commons.wikimedia.org/wiki/Special:FilePath/Leninskiy%20rayon%2C%20Tambov%2C%20Tambovskaya%20oblast%27%2C%20Russia%20-%20panoramio%20%2844%29.jpg"
+лицензия: CC BY-SA 3.0
+автор_фото: Anatoly Dushin
+дата_съёмки: "2013-04-14"
+источник_фото: "[[Викисклад]]"
 ---
+
+![Доходный дом купца II гильдии А.А. Монякова (Здание страховых обществ «Санкт-Петербургское» и «Саламандра»)](https://commons.wikimedia.org/wiki/Special:FilePath/Leninskiy%20rayon%2C%20Tambov%2C%20Tambovskaya%20oblast%27%2C%20Russia%20-%20panoramio%20%2844%29.jpg)
 
 ## Сведения
 

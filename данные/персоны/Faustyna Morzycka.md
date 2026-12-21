@@ -11,7 +11,13 @@ tags:
 деятельность: революционер
 фото_файл: Faustyna-morzycka.jpg
 погребение_текстом: Раковицкое кладбище
+фото: "https://commons.wikimedia.org/wiki/Special:FilePath/Faustyna-morzycka.jpg"
+лицензия: Public domain
+дата_съёмки: "1906"
+источник_фото: "[[Викисклад]]"
 ---
+
+![Faustyna Morzycka](https://commons.wikimedia.org/wiki/Special:FilePath/Faustyna-morzycka.jpg)
 
 Персона из Викиданных.[^1]
 

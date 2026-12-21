@@ -10,7 +10,14 @@ tags:
 даты_жизни: "1917/2009"
 деятельность: дизайнер; художник по текстилю; художник
 фото_файл: Andreeva (Prasolova) Anna soviet textile artist.jpg
+фото: "https://commons.wikimedia.org/wiki/Special:FilePath/Andreeva%20%28Prasolova%29%20Anna%20soviet%20textile%20artist.jpg"
+лицензия: CC BY-SA 4.0
+автор_фото: Vobrazulia
+дата_съёмки: "2018-07-26"
+источник_фото: "[[Викисклад]]"
 ---
+
+![Anna Andreeva](https://commons.wikimedia.org/wiki/Special:FilePath/Andreeva%20%28Prasolova%29%20Anna%20soviet%20textile%20artist.jpg)
 
 Персона из Викиданных: Russian textile designer (1917–2009).[^1]
 
