@@ -56,7 +56,8 @@ python3 tools/tmb.py claim conflicts                      # спорные ме�
 ## Сайт
 
 ```bash
-tmb site init     # скачать Quartz в /opt/quartz, поставить зависимости, поправить конфиг
+tmb site init     # скачать Quartz в /opt/quartz, поставить зависимости, sync
+tmb site sync     # разложить наш слой site/quartz/ (конфиг, layout, компоненты tmb/) в /opt/quartz
 tmb site build    # tmb gen + quartz build → site/public/ (≈1500 HTML-страниц)
 tmb site deploy   # в /var/www/tmb + конфиг /etc/nginx/conf.d/tmb.conf (порты 80 и 8090)
 ```

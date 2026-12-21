@@ -11,6 +11,7 @@ Quartz живёт отдельно (`/opt/quartz`), чтобы не тащить
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import shutil
 import subprocess
@@ -29,8 +30,6 @@ PUBLIC = st.ROOT / "site" / "public"
 DEPLOY_DIR = Path("/var/www/tmb")
 QUARTZ_TARBALL = "https://codeload.github.com/jackyzha0/quartz/tar.gz/refs/heads/v4"
 
-SITE_TITLE = "Вики по истории Тамбова"
-SITE_URL = "192.168.155.31"
 DEPLOY_PORT = 8090
 
 
@@ -69,35 +68,45 @@ def cmd_init(args) -> int:
         print("Quartz скачан в", QUARTZ_DIR)
     if not (QUARTZ_DIR / "node_modules").exists():
         run(["npm", "install", "--no-audit", "--no-fund"], cwd=QUARTZ_DIR)
-    apply_config()
+    return cmd_sync(args)
+
+
+QUARTZ_SRC = st.ROOT / "site" / "quartz"
+SYNC_MANIFEST = QUARTZ_DIR / ".tmb-sync.json"
+
+
+def cmd_sync(args=None) -> int:
+    """Разложить наш слой (`site/quartz/`) в /opt/quartz.
+
+    В репозитории — свои quartz.config.ts, quartz.layout.ts и пакет quartz/tmb/
+    (компоненты, позже плагины). /opt/quartz остаётся расходным: скачал заново —
+    синхронизировал — собрал. Никаких регулярных правок чужих файлов.
+    """
+    if not (QUARTZ_DIR / "package.json").exists():
+        print("Quartz не установлен: `tmb site init`")
+        return 1
+    if not QUARTZ_SRC.exists():
+        print("нет site/quartz/ в репозитории")
+        return 1
+    shutil.copy2(QUARTZ_SRC / "quartz.config.ts", QUARTZ_DIR / "quartz.config.ts")
+    shutil.copy2(QUARTZ_SRC / "quartz.layout.ts", QUARTZ_DIR / "quartz.layout.ts")
+    copied = ["quartz.config.ts", "quartz.layout.ts"]
+    our_tmb = QUARTZ_SRC / "tmb"
+    dst_tmb = QUARTZ_DIR / "quartz" / "tmb"
+    if our_tmb.exists():
+        if dst_tmb.exists():
+            shutil.rmtree(dst_tmb)
+        shutil.copytree(our_tmb, dst_tmb)
+        copied += sorted(str(p.relative_to(our_tmb)) for p in our_tmb.rglob("*") if p.is_file())
+    SYNC_MANIFEST.write_text(json.dumps({
+        "source": str(QUARTZ_SRC),
+        "files": copied,
+        "synced": st.today(),
+    }, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"tmb site sync: разложено файлов {len(copied)} → {QUARTZ_DIR}")
+    for name in copied:
+        print("  ", name)
     return 0
-
-
-def apply_config() -> None:
-    """Прописать в quartz.config.ts название, язык, адрес и игнор-паттерны."""
-    path = QUARTZ_DIR / "quartz.config.ts"
-    if not path.exists():
-        print("нет quartz.config.ts — сначала `tmb site init`")
-        return
-    text = path.read_text(encoding="utf-8")
-    replacements = [
-        (r'pageTitle:\s*"[^"]*"', f'pageTitle: "{SITE_TITLE}"'),
-        (r'pageTitleSuffix:\s*"[^"]*"', 'pageTitleSuffix: ""'),
-        (r'locale:\s*"[^"]*"', 'locale: "ru-RU"'),
-        (r'baseUrl:\s*"[^"]*"', f'baseUrl: "{SITE_URL}"'),
-        (r'ignorePatterns:\s*\[[^\]]*\]',
-         'ignorePatterns: ["private", "templates", ".obsidian", "raw", "node_modules"]'),
-        (r'markdownLinkResolution:\s*"[^"]*"', 'markdownLinkResolution: "shortest"'),
-    ]
-    for pattern, repl in replacements:
-        text, count = re.subn(pattern, repl, text, count=1)
-        if not count:
-            print(f"  предупреждение: не нашёл шаблон {pattern}")
-    # OG-картинки тянут шрифты из сети и валят сборку без интернета — гасим.
-    text = re.sub(r"^(\s*)Plugin\.CustomOgImages\(\),", r"\1// Plugin.CustomOgImages(),", text,
-                  flags=re.M)
-    path.write_text(text, encoding="utf-8")
-    print("quartz.config.ts поправлен")
 
 
 def cmd_build(args) -> int:
@@ -174,6 +183,7 @@ def cli(rest: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="tmb site")
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("init").set_defaults(func=cmd_init)
+    sub.add_parser("sync").set_defaults(func=cmd_sync)
     sub.add_parser("build").set_defaults(func=cmd_build)
     sub.add_parser("deploy").set_defaults(func=cmd_deploy)
     args = parser.parse_args(rest)

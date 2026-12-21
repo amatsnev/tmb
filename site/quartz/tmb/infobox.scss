@@ -1,0 +1,47 @@
+.tmb-infobox {
+  float: right;
+  clear: right;
+  width: 21rem;
+  max-width: 100%;
+  margin: 0 0 1.25rem 1.5rem;
+  padding: 0.65rem 0.9rem 0.5rem;
+  border: 1px solid var(--lightgray);
+  border-radius: 6px;
+  background: var(--light);
+  font-size: 0.86rem;
+  line-height: 1.35;
+}
+
+.tmb-infobox-type {
+  font-weight: 600;
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--secondary);
+  margin-bottom: 0.35rem;
+}
+
+.tmb-infobox-row {
+  display: grid;
+  grid-template-columns: 7.2rem 1fr;
+  gap: 0.1rem 0.6rem;
+  padding: 0.28rem 0;
+  border-top: 1px solid var(--lightgray);
+}
+
+.tmb-infobox-label {
+  color: var(--gray);
+  font-size: 0.8rem;
+}
+
+.tmb-infobox-value {
+  overflow-wrap: anywhere;
+}
+
+@media all and (max-width: 800px) {
+  .tmb-infobox {
+    float: none;
+    width: auto;
+    margin: 0 0 1rem 0;
+  }
+}
