@@ -113,7 +113,7 @@ def build_rulers(dry_run: bool = False) -> int:
         rows = sorted(by_role.get(role, []), key=_by_years)
         if not rows:
             continue
-        body += [f"### {role.capitalize()} ({len(rows)})", ""]
+        body += [f"### {role.capitalize()}", "", f"Персон: {len(rows)}.", ""]
         body += _table(["Годы", "Имя"],
                        [[str(c.front.get("годы_в_должности") or "—"), f"[[{c.title}]]"]
                         for c in rows])

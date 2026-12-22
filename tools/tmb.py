@@ -361,9 +361,9 @@ def _render_catalog(cards) -> str:
         titles = sorted(by_type.get(ctype, []))
         if not titles:
             continue
-        out.append(f"## {ctype.capitalize()} ({len(titles)})")
+        out.append(f"## {ctype.capitalize()}")
         out.append("")
-        out.append(", ".join(f"[[{t}]]" for t in titles))
+        out.append(f"Всего: {len(titles)}. " + ", ".join(f"[[{t}]]" for t in titles))
         out.append("")
     return "\n".join(out)
 

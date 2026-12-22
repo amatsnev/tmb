@@ -361,12 +361,12 @@ def build_centuries(dry_run: bool = False) -> int:
     for cent in sorted(by_century, key=lambda c: _roman_value(c)):
         rows = sorted(by_century[cent],
                       key=lambda c: (min(life_years(c) or [9999]), c.title))
-        body += [f"## {cent} век ({len(rows)})", ""]
+        body += [f"## {cent} век", "", f"Персон: {len(rows)}.", ""]
         body += _table(["Годы жизни", "Персона", "Занятие"],
                        [[_life(c), f"[[{c.title}]]", _occupation(c)]
                         for c in rows])
     if undated:
-        body += [f"## Без дат жизни ({len(undated)})", ""]
+        body += ["## Без дат жизни", "", f"Персон: {len(undated)}.", ""]
         body += _table(["Персона", "Должность / занятие"],
                        [[f"[[{c.title}]]", _occupation(c)]
                         for c in sorted(undated, key=lambda c: c.title)])
@@ -405,7 +405,7 @@ def build_spheres(dry_run: bool = False) -> int:
         rows = sorted(by_sphere.get(sphere, []), key=lambda c: c.title)
         if not rows:
             continue
-        body += [f"## {sphere} ({len(rows)})", ""]
+        body += [f"## {sphere}", "", f"Персон: {len(rows)}.", ""]
         body += _table(["Персона", "Годы жизни", "Занятие"],
                        [[f"[[{c.title}]]", _life(c), _occupation(c)]
                         for c in rows])
@@ -416,9 +416,95 @@ def build_spheres(dry_run: bool = False) -> int:
     return classified
 
 
+SECTION_AUTO = "<!-- tmb:auto — собирается `tmb gen`, руками не править -->"
+
+
+def _cell_link(target: str, alias: str) -> str:
+    """Викиссылка для ячейки таблицы: разделитель алиаса экранирован (`\\|`)."""
+    return f"[[{target}\\|{alias}]]"
+
+
+def _role_cell(role: str) -> str:
+    """Должность в таблице категорий: ссылка на сборник, где она расписана по годам."""
+    import tmb_collect as ct
+
+    if role == "епископ Тамбовский":
+        return _cell_link("Епископы Тамбовской епархии", role)
+    if role in ct.GUBERNIA_ROLES:
+        return _cell_link(f"Правители Тамбовской губернии#{role.capitalize()}", role)
+    return role
+
+
+def build_section(dry_run: bool = False) -> Path:
+    """Страница раздела «Персоны» (`данные/персоны/index.md`): категории и списки.
+
+    Quartz берёт `index.md` папки как тело её страницы (`/персоны/`), а ниже сам
+    показывает алфавитный список карточек. Здесь — категории по векам, сферам и
+    должностям (ссылки ведут в разделы сборников) и ссылки на сами сборники.
+    Якоря рассчитаны на заголовки без счётчиков (`## XIX век`, `## спорт`).
+    """
+    cards = st.iter_cards(["персоны"])
+    centuries: collections.Counter[str] = collections.Counter()
+    undated = 0
+    for card in cards:
+        cent = century(card)
+        if cent:
+            centuries[cent] += 1
+        else:
+            undated += 1
+    sphere_counts: collections.Counter[str] = collections.Counter()
+    roles: collections.Counter[str] = collections.Counter()
+    for card in cards:
+        sphere_counts.update(spheres(card))
+        roles.update(role_names(card))
+
+    body: list[str] = [
+        f"{len(cards)} карточек персон: от воевод и епископов XVII века до современных "
+        "спортсменов и политиков. Категории — по векам рождения, сферам занятий и "
+        "должностям; полные списки — в сборниках. В конце страницы — все карточки "
+        "раздела по алфавиту.",
+        "",
+        "## Категории",
+        "",
+        "### По векам рождения",
+        "",
+    ]
+    rows = [[_cell_link(f"Персоны по векам#{cent} век", f"{cent} век"), str(centuries[cent])]
+            for cent in sorted(centuries, key=_roman_value)]
+    if undated:
+        rows.append([_cell_link("Персоны по векам#Без дат жизни", "без дат жизни"), str(undated)])
+    body += _table(["Век", "Персон"], rows)
+    body += ["### По сферам занятий", ""]
+    body += _table(["Сфера", "Персон"],
+                   [[_cell_link(f"Персоны по сферам#{sphere}", sphere), str(sphere_counts[sphere])]
+                    for sphere in SPHERE_ORDER if sphere_counts[sphere]])
+    body += ["### По должностям", ""]
+    body += _table(["Должность", "Персон"],
+                   [[_role_cell(role), str(count)] for role, count in roles.most_common()])
+    body += [
+        "## Списки",
+        "",
+        "- [[Персоны по векам]] — все персоны по векам и годам рождения",
+        "- [[Персоны по сферам]] — по сферам занятий",
+        "- [[Правители Тамбовской губернии]] — губернаторы, вице-губернаторы, "
+        "предводители дворянства по годам",
+        "- [[Епископы Тамбовской епархии]] — епископы Тамбовские по годам",
+        "- [[служебное/Каталог#Персона|Каталог]] — все персоны одним списком",
+        "- [[служебное/Статистика|Статистика]] — сколько всего собрано",
+    ]
+    path = st.DATA / "персоны" / "index.md"
+    if dry_run:
+        return path
+    text = st.dump_front({"title": "Персоны"}) + "\n" + SECTION_AUTO + "\n\n" \
+        + "\n".join(body).strip() + "\n"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 def build_all(dry_run: bool = False) -> int:
     dated = build_centuries(dry_run)
     classified = build_spheres(dry_run)
+    build_section(dry_run)
     if not dry_run:
         print(f"сборники: Персоны по векам ({dated}), Персоны по сферам ({classified}) → данные/списки/")
     return 0

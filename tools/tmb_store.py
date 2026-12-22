@@ -161,10 +161,16 @@ def read_card(path: Path) -> Card:
 
 
 def card_paths(folders: list[str] | None = None) -> list[Path]:
-    """Пути карточек дерева данные/ в порядке обхода."""
+    """Пути карточек дерева данные/ в порядке обхода.
+
+    `index.md` в папке класса — страница раздела (её тело сайт показывает на
+    `/<папка>/`), а не карточка: в подсчёт, validate и ссылки она не входит.
+    """
     paths: list[Path] = []
     for path in sorted(DATA.rglob("*.md")):
         if path.parent.name not in FOLDER_TO_TYPE:
+            continue
+        if path.name == "index.md":
             continue
         if folders and path.parent.name not in folders:
             continue

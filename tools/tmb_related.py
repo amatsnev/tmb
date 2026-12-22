@@ -56,6 +56,8 @@ def related_for(card: st.Card, index: dict, on_street: dict[str, list[str]]) -> 
                              ("автор", "автор")):
             for name in _names(front.get(field)):
                 items.append(f"- [[{name}]] — {label}")
+        for name in _names(front.get("владельцы")):
+            items.append(f"- [[{name}]] — владелец")
         if front.get("располагалось_в"):
             for name in _names(front.get("располагалось_в")):
                 items.append(f"- [[{name}]] — здание")
