@@ -4,9 +4,10 @@
 Блок в теле карточки помечен `<!-- tmb:auto:связанное -->…<!-- /tmb:auto:связанное -->`
 и пересобирается при каждом запуске. Что попадает:
 
-- здание/храм/сооружение: улицы (поле `улицы`), автор проекта / архитектор;
+- здание/храм/сооружение: улицы (поле `улицы`), автор проекта / архитектор, жильцы (обратно из `жил_в` персон);
 - улица: здания на ней (обратная выборка по полю `улицы`);
-- персона: должность → сводная таблица, погребение (если есть карточка некрополя);
+- некрополь: кто похоронен (обратно из `похоронен_на` персон);
+- персона: должность → сводная таблица, погребение, место жительства и могила (`жил_в`, `похоронен_на`), место работы (`работал_в`);
 - сводные таблицы и хронология: ссылки на держателей.
 """
 from __future__ import annotations
@@ -35,6 +36,8 @@ ROLE_TABLES = {
 
 def _names(values) -> list[str]:
     out: list[str] = []
+    if isinstance(values, str):
+        values = [values]
     for value in values or []:
         for m in NAME_RE.finditer(str(value)):
             name = m.group(1).strip()
@@ -43,7 +46,11 @@ def _names(values) -> list[str]:
     return out
 
 
-def related_for(card: st.Card, index: dict, on_street: dict[str, list[str]]) -> list[str]:
+def related_for(card: st.Card, index: dict, on_street: dict[str, list[str]],
+                lived: dict[str, list[str]] | None = None,
+                buried: dict[str, list[str]] | None = None) -> list[str]:
+    lived = lived or {}
+    buried = buried or {}
     front = card.front
     items: list[str] = []
     ctype = card.type
@@ -61,6 +68,10 @@ def related_for(card: st.Card, index: dict, on_street: dict[str, list[str]]) -> 
         if front.get("располагалось_в"):
             for name in _names(front.get("располагалось_в")):
                 items.append(f"- [[{name}]] — здание")
+        for name in lived.get(card.title, []):
+            items.append(f"- [[{name}]] — жил")
+        for name in buried.get(card.title, []):
+            items.append(f"- [[{name}]] — похоронен")
     elif ctype == "улица":
         buildings = on_street.get(card.title, [])
         for name in buildings:
@@ -72,6 +83,10 @@ def related_for(card: st.Card, index: dict, on_street: dict[str, list[str]]) -> 
         burial = str(front.get("погребение_текстом") or "")
         if burial:
             items.append(f"- Погребение: {burial}")
+        for name in _names(front.get("жил_в")):
+            items.append(f"- [[{name}]] — место жительства")
+        for name in _names(front.get("похоронен_на")):
+            items.append(f"- [[{name}]] — место погребения")
         for name in _names(front.get("работал_в")):
             items.append(f"- [[{name}]] — место работы")
     elif ctype == "список":
@@ -95,12 +110,19 @@ def run(dry_run: bool = False) -> int:
     cards = st.iter_cards()
     index = st.build_index(cards)
     on_street: dict[str, list[str]] = {}
+    lived: dict[str, list[str]] = {}
+    buried: dict[str, list[str]] = {}
     for card in cards:
         for name in _names(card.front.get("улицы")):
             on_street.setdefault(name, []).append(card.title)
+        if card.type == "персона":
+            for name in _names(card.front.get("жил_в")):
+                lived.setdefault(name, []).append(card.title)
+            for name in _names(card.front.get("похоронен_на")):
+                buried.setdefault(name, []).append(card.title)
     changed = empty = 0
     for card in cards:
-        items = related_for(card, index, on_street)
+        items = related_for(card, index, on_street, lived, buried)
         body = BLOCK_RE.sub("", card.body).rstrip("\n")
         if not items:
             empty += 1
