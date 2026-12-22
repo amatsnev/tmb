@@ -251,7 +251,7 @@ def _gps_deg(values, ref) -> float | None:
 
 
 def _shrink(src: Path, dst: Path) -> tuple[int, int, bool]:
-    """Рабочая копия для сайта: ≤1600 px по длинной стороне, JPEG q82."""
+    """Рабочая копия для сайта: ≤1600 px, JPEG q82; не влезла в MAX_BYTES — ниже качество/размер."""
     from PIL import Image, ImageOps
 
     with Image.open(src) as im:
@@ -263,7 +263,16 @@ def _shrink(src: Path, dst: Path) -> tuple[int, int, bool]:
         if resized:
             im.thumbnail((MAX_SIDE, MAX_SIDE))
         dst.parent.mkdir(parents=True, exist_ok=True)
-        im.save(dst, "JPEG", quality=JPEG_QUALITY, optimize=True, progressive=True)
+        quality = JPEG_QUALITY
+        while True:
+            im.save(dst, "JPEG", quality=quality, optimize=True, progressive=True)
+            if dst.stat().st_size <= MAX_BYTES or quality <= 40:
+                break
+            quality -= 8
+        while dst.stat().st_size > MAX_BYTES and max(im.size) > 320:
+            im.thumbnail((int(im.size[0] * 0.85), int(im.size[1] * 0.85)))
+            resized = True
+            im.save(dst, "JPEG", quality=JPEG_QUALITY, optimize=True, progressive=True)
         return im.size[0], im.size[1], resized
 
 

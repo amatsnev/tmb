@@ -11,13 +11,18 @@ https://npa.tmbadm.ru/assets/<directus_files_id>. В записи реестра
 
   tmb okn-city              — скачать/обновить кэш и показать состав реестра
   tmb okn-city --описания   — исторические справки → раздел «Реестр ОКН» карточек
-  tmb okn-city --фото       — карточки-ссылки на снимки реестра (лицензия: ссылка)
+  tmb okn-city --фото       — карточки снимков реестра с файлами (CC BY 3.0)
   tmb okn-city --dry-run    — показать, что будет сделано
   tmb okn-city --refresh    — не брать кэш, перекачать из API
 
 Записи реестра сопоставляются с карточками по номеру ОКН, затем по адресу
-(улица + номер дома), затем по названию. Файлы снимков не копируем: лицензия
-реестра не указана — `лицензия: ссылка` (SCHEMA.md, «Лицензии фотографий»).
+(улица + номер дома), затем по названию.
+
+Снимки можно хранить у себя: в подвале сайта администрации (city.tambov.gov.ru)
+сказано «Все материалы сайта доступны по лицензии: Creative Common Attribution 3.0»
+(CC BY 3.0). Значит — `лицензия: CC BY 3.0`, автор — Администрация города Тамбова,
+рабочие копии в `данные/фотографии/файлы/<F-id>.jpg` (≤1600 px, JPEG q82),
+оригиналы — `raw/фото/<F-id>/`.
 """
 from __future__ import annotations
 
@@ -52,6 +57,11 @@ SECTION = "## Реестр ОКН"
 PHOTO_TAG = "Реестр ОКН"
 FOLDER = "фотографии"
 LICENSE_LINK = "ссылка"
+LICENSE = "CC BY 3.0"
+LICENSE_URL = "https://creativecommons.org/licenses/by/3.0/"
+LICENSOR = "Администрация города Тамбова"
+LICENSE_BASIS = ("«Все материалы сайта доступны по лицензии: Creative Common Attribution 3.0» "
+                 "(подвал city.tambov.gov.ru)")
 
 STREET_WORDS = re.compile(r"\b(?:улица|ул\.?|переулок|пер\.?|проезд|бульвар|площадь|шоссе|набережная|тупик|аллея)\b")
 
@@ -227,7 +237,7 @@ def ensure_source(index: dict, dry_run: bool = False) -> str:
         "библиография": "Реестр объектов культурного наследия города Тамбова "
                         "(администрация города Тамбова)",
         "ссылка": SITE,
-        "правовой_статус": "лицензия не указана — снимки только ссылками",
+        "правовой_статус": LICENSE,
         "статус_обработки": "обработан",
         "tags": ["источник"],
     }
@@ -237,8 +247,10 @@ def ensure_source(index: dict, dry_run: bool = False) -> str:
         "Directus API `npa.tmbadm.ru/items/heritage_objects`: название, номер ОКН "
         "(ЕГРКН), адрес, категория охраны, документ, координаты (GeoJSON), "
         "историческая справка и фотографии (`npa.tmbadm.ru/assets/<uuid>`). "
+        f"Лицензия сайта — {LICENSE} ({LICENSE_URL}): {LICENSE_BASIS}; "
+        f"правообладатель — {LICENSOR}. "
         "Исторические справки — основа раздела «Реестр ОКН» в карточках зданий, "
-        "снимки — карточки-ссылки (`tmb okn-city`).\n"
+        "снимки — карточки-фотографии с файлами (`tmb okn-city --фото`).\n"
     )
     if dry_run:
         print(f"  будет заведена карточка источника «{SOURCE}»")
@@ -305,52 +317,127 @@ def _photo_title(card: st.Card, n: int) -> str:
     return st.sanitize_title(f"{card.title} — фото реестра ОКН {n}")
 
 
+def fetch_asset(url: str, target: Path) -> Path:
+    """Скачать снимок реестра в кэш (raw/фото/<F-id>/…) — исходник для рабочей копии."""
+    if target.exists() and target.stat().st_size > 0:
+        return target
+    target.parent.mkdir(parents=True, exist_ok=True)
+    req = urllib.request.Request(url, headers={**UA, "Accept": "image/*", "Referer": SITE})
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                target.write_bytes(resp.read())
+            return target
+        except urllib.error.HTTPError as exc:
+            if exc.code in (429, 500, 502, 503, 504) and attempt < 3:
+                time.sleep(2 ** attempt)
+                continue
+            raise
+        except (urllib.error.URLError, TimeoutError) as exc:
+            if attempt < 3:
+                time.sleep(2 ** attempt)
+                continue
+            raise SystemExit(f"снимок реестра недоступен: {url} — {exc}") from exc
+    raise SystemExit(f"снимок реестра не ответил: {url}")
+
+
+def store_photo(fid: str, url: str) -> Path:
+    """Скачать снимок и положить рабочую копию в данные/фотографии/файлы/<F-id>.jpg."""
+    import tmb_photo
+
+    name = url.rsplit("/", 1)[-1].strip() or fid
+    src = fetch_asset(url, st.RAW / "фото" / fid / (name + ".jpg"))
+    dst = st.DATA / FOLDER / "файлы" / (fid + ".jpg")
+    tmb_photo._shrink(src, dst)
+    if dst.stat().st_size > tmb_photo.MAX_BYTES:
+        print(f"  {fid}: рабочая копия {dst.stat().st_size // 1024} КБ — больше "
+              f"{tmb_photo.MAX_BYTES // 1024} КБ")
+    return dst
+
+
+def _photo_body(front: dict, title: str, footnote: str) -> str:
+    """Тело карточки-снимка: картинка, лицензия сайта и источник со сноской."""
+    head = f"![{title}]({front['файл']})\n\n" if front.get("файл") else ""
+    text = (
+        "Снимок из реестра объектов культурного наследия города Тамбова "
+        f"(сайт администрации города). Опубликован по лицензии [CC BY 3.0]({LICENSE_URL}); "
+        f"основание: {LICENSE_BASIS}; правообладатель — {LICENSOR}.[^1]\n\n"
+        f"## Источники\n\n[^1]: {footnote}\n"
+    )
+    return head + text
+
+
 def add_photos(objects: list[dict], dry_run: bool = False) -> int:
-    """Снимки реестра → карточки-ссылки «фотография» (файлы не копируем)."""
+    """Снимки реестра → карточки-фотографии с файлами (лицензия сайта CC BY 3.0).
+
+    Карточки-ссылки, заведённые до выяснения лицензии, получают файл и лицензию.
+    """
     cards = st.iter_cards()
     index = st.build_index(cards)
     matched, missed = match_cards(objects, cards)
     ensure_source(index, dry_run)
     existing = {str(c.front.get("ссылка") or "").strip(): c for c in cards if c.type == "фотография"}
     used = st.ids_used()
-    made = skipped = 0
+    made = adopted = skipped = 0
     for obj in objects:
         card = matched.get(str(obj["id"]))
         if card is None:
             continue
-        shots = obj.get("images") or []
-        for n, shot in enumerate(shots, 1):
-            url = ASSETS + str(shot.get("directus_files_id") or "").strip()
-            if not shot.get("directus_files_id"):
+        for n, shot in enumerate(obj.get("images") or [], 1):
+            file_id = str(shot.get("directus_files_id") or "").strip()
+            if not file_id:
                 continue
-            if url in existing:
-                skipped += 1
+            url = ASSETS + file_id
+            footnote = f"{_footnote_text(obj)} [Снимок]({url})."
+            old = existing.get(url)
+            if old is not None:
+                front = dict(old.front)
+                fid = str(front.get("id") or "").strip()
+                if front.get("файл") or not fid:
+                    skipped += 1
+                    continue
+                if dry_run:
+                    print(f"  будет файл: {old.title} → файлы/{fid}.jpg")
+                    continue
+                front.update({
+                    "лицензия": LICENSE,
+                    "автор_фото": LICENSOR,
+                    "файл": f"файлы/{fid}.jpg",
+                    "updated": st.today(),
+                })
+                store_photo(fid, url)
+                old.path.write_text(st.render(st._ordered(front), _photo_body(front, old.title, footnote)),
+                                    encoding="utf-8")
+                adopted += 1
+                if adopted <= 10 or adopted % 25 == 0:
+                    print(f"  файл: {old.path.name} → файлы/{fid}.jpg")
                 continue
             title = _photo_title(card, n)
             if (st.DATA / FOLDER / (title + ".md")).exists():
                 title = st.sanitize_title(f"{title} ({obj['id']})")
+            fid = st.next_id("F", used)
             front = {
                 "type": "фотография",
-                "id": st.next_id("F", used),
+                "id": fid,
                 "created": st.today(),
                 "updated": st.today(),
                 "изображает": [f"[[{card.title}]]"],
-                "лицензия": LICENSE_LINK,
+                "лицензия": LICENSE,
+                "автор_фото": LICENSOR,
                 "источник_фото": f"[[{SOURCE}]]",
                 "ссылка": url,
+                "файл": f"файлы/{fid}.jpg",
                 "tags": ["фотография", PHOTO_TAG],
             }
-            body = ("Снимок из реестра объектов культурного наследия города Тамбова; "
-                    "файл у нас не хранится — лицензия реестра не указана.[^1]\n\n"
-                    f"## Источники\n\n[^1]: {_footnote_text(obj)}\n")
             if dry_run:
-                print(f"  будет: {title} → {url}")
+                print(f"  будет: {title} → файлы/{fid}.jpg")
                 continue
-            path, status = st.write_card(FOLDER, title, front, body)
+            store_photo(fid, url)
+            path, status = st.write_card(FOLDER, title, front, _photo_body(front, title, footnote))
             made += 1
             if made <= 10 or made % 25 == 0:
                 print(f"  {status}: {path.name}")
-    print(f"фото реестра: заведено {made}, уже было {skipped}, "
+    print(f"фото реестра: заведено {made}, дополнено файлами {adopted}, уже было {skipped}, "
           f"без карточки записей {len(missed)}")
     return 0
 
@@ -386,7 +473,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--описания", "--descriptions", dest="descriptions", action="store_true",
                         help="исторические справки → раздел «Реестр ОКН» карточек")
     parser.add_argument("--фото", "--photos", dest="photos", action="store_true",
-                        help="карточки-ссылки на снимки реестра (лицензия: ссылка)")
+                        help="карточки-фотографии реестра с файлами (CC BY 3.0)")
     parser.add_argument("--refresh", action="store_true",
                         help="не брать кэш, перекачать из API")
     parser.add_argument("--dry-run", action="store_true",
