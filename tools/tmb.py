@@ -314,6 +314,7 @@ def _render_stats(cards, index, broken) -> str:
         f"- с шаблонным лидом: **{templ_lead}**",
         f"- с двумя и более разными источниками: **{multi_src}**",
         f"- с текстом >200 знаков: **{with_body}**",
+        f"- здания по фото, описанию и ссылкам — [[Здания — статистика]]",
         f"- фотографий: **{len(photos)}** (с файлом {photos_file}, с координатами {photos_coords})",
         f"- утрачено: **{gone}**, повреждено (руина, аварийное, пострадало): **{damaged}** "
         "— см. [[Утраченные здания]]",
@@ -393,6 +394,9 @@ def cmd_gen(args) -> int:
     tmb_photo.build_map()
     import tmb_status
     tmb_status.build_lost_page()
+    import tmb_buildings
+    path = tmb_buildings.build_page()
+    print("записано:", path.relative_to(st.ROOT))
     return 0
 
 
@@ -579,6 +583,9 @@ def main(argv=None) -> int:
     if cmd == "okn-city":
         import tmb_okncity
         return tmb_okncity.main(argv[1:])
+    if cmd == "buildings":
+        import tmb_buildings
+        return tmb_buildings.main(argv[1:])
     if cmd == "photo":
         import tmb_photo
         return tmb_photo.main(argv[1:])
@@ -631,6 +638,7 @@ def main(argv=None) -> int:
     for name, help_text in (("related", "секция «Связанное» из frontmatter"),
                             ("pastvu", "ссылки на старые фото рядом (PastVu)"),
                             ("okn-city", "реестр ОКН города Тамбова: справки и фото"),
+                            ("buildings", "статистика по зданиям: фото, описание, ссылки"),
                             ("telegram", "фото из публичной ленты Telegram-канала"),
                             ("photo", "фотографии: карточки, импорт, карта"),
                             ("status", "сохранность зданий: отчёт об утрате и запись статуса"),

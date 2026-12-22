@@ -1,0 +1,344 @@
+#!/usr/bin/env python3
+"""Статистика по зданиям — `tmb buildings`.
+
+Печатает сводку по карточкам класса «здание» и пишет служебную страницу
+«Здания — статистика» (её же обновляет `tmb gen`):
+
+  фото — карточка-фотография с файлом, поле `фото` (Викисклад), только ссылки
+         PastVu («Фотографии рядом»), без фото вовсе — и список тех, что без;
+  описание — откуда текст: раздел «Реестр ОКН», «Из Википедии», шаблонный лид;
+  ссылки и ключи — окн, категория охраны, координаты, Викиданные, Викисклад,
+         wikipedia, улицы, владельцы, автор, стиль, датировка, документ;
+  охрана и статус — категория охраны и сохранность;
+  источники — по сноскам (кто цитируется) и по полю `источник`;
+  улицы — где зданий больше всего.
+
+  tmb buildings             — напечатать сводку
+  tmb buildings --dry-run   — то же плюс что записала бы страница, не записывая
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import re
+import statistics
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import tmb_store as st  # noqa: E402
+
+AUTO_NOTE = "<!-- tmb:auto — собрано `tmb gen`, руками не править -->"
+PAGE = "Здания — статистика"
+NAME_RE = re.compile(r"\[\[([^\]|#]+)")
+
+# Расшифровка `категория_охраны` (так её подписывает поле `охрана_текстом`).
+CATEGORY_HINT = {
+    "Ф": "федерального значения",
+    "Р": "регионального значения",
+    "В": "выявленный объект",
+    "М": "местного (муниципального) значения",
+    "Ц": "исторически ценный градоформирующий объект",
+    "Н": "обладает признаками объекта культурного наследия",
+}
+CATEGORY_ORDER = ["Ф", "Р", "В", "М", "Ц", "Н"]
+STATUS_ORDER = ["существует", "руинировано", "аварийное", "пострадало",
+                "перестроено", "утрачено", "строится", "неизвестно"]
+
+# Внешние ключи и связи: поле → как назвать в таблице.
+KEY_FIELDS = [
+    ("окн", "номер ОКН (ЕГРКН)"),
+    ("категория_охраны", "категория охраны"),
+    ("координаты", "координаты"),
+    ("wikidata", "Викиданные"),
+    ("wikipedia", "статья Википедии"),
+    ("commons", "категория Викисклада"),
+    ("фото", "фото в карточке (Викисклад)"),
+    ("улицы", "улица (поле `улицы`)"),
+    ("документ", "документ охраны"),
+    ("датировка_текстом", "датировка текстом"),
+    ("год", "год постройки"),
+    ("владельцы", "владельцы"),
+    ("стиль", "стиль"),
+    ("автор", "автор проекта"),
+]
+
+# Разделы-описания в теле: заголовок → как подписать.
+DESC_SECTIONS = {
+    "## Реестр ОКН": "раздел «Реестр ОКН» (city.tambov.gov.ru/okn)",
+    "## Из Википедии": "раздел «Из Википедии»",
+    "## Соборы.ру": "раздел «Соборы.ру»",
+}
+
+
+def _pct(part: int, total: int) -> str:
+    return f"{part * 100 / max(total, 1):.0f}%"
+
+
+def _table(header: list[str], rows: list[list]) -> list[str]:
+    out = ["| " + " | ".join(header) + " |",
+           "| " + " | ".join("---" for _ in header) + " |"]
+    out += ["| " + " | ".join(str(x) for x in row) + " |" for row in rows]
+    out.append("")
+    return out
+
+
+def photo_targets(cards: list[st.Card], index: dict) -> dict[str, list[st.Card]]:
+    """{название карточки: [карточки-фотографии]} по полю `изображает`."""
+    out: dict[str, list[st.Card]] = collections.defaultdict(list)
+    for photo in cards:
+        if photo.type != "фотография":
+            continue
+        for value in photo.front.get("изображает") or []:
+            for m in NAME_RE.finditer(str(value)):
+                card = st.resolve(m.group(1).strip(), index)
+                if card is not None:
+                    out[card.title].append(photo)
+    return out
+
+
+def _authors(card: st.Card) -> bool:
+    return bool(card.front.get("автор_проекта") or card.front.get("автор_текстом")
+                or card.front.get("архитектор"))
+
+
+def _sources_from_footnotes(body: str) -> set[str]:
+    """Викиссылки из определений сносок — откуда взяты факты карточки."""
+    names: set[str] = set()
+    for _label, text in st.footnote_defs(body):
+        for m in st.WIKILINK_RE.finditer(text):
+            names.add(m.group(1).strip())
+    return names
+
+
+def collect() -> dict:
+    cards = st.iter_cards()
+    index = st.build_index(cards)
+    buildings = [c for c in cards if c.type == "здание"]
+    shots = photo_targets(cards, index)
+    total = len(buildings)
+
+    s: dict = {"total": total, "cards": buildings}
+    counts = collections.Counter()
+    categories: collections.Counter[str] = collections.Counter()
+    statuses: collections.Counter[str] = collections.Counter()
+    keys: collections.Counter[str] = collections.Counter()
+    sections: collections.Counter[str] = collections.Counter()
+    footnote_sources: collections.Counter[str] = collections.Counter()
+    photo_sources: collections.Counter[str] = collections.Counter()
+    photo_source_buildings: dict[str, set[str]] = collections.defaultdict(set)
+    streets: collections.Counter[str] = collections.Counter()
+    bodies: list[int] = []
+    no_photo: list[st.Card] = []
+    shots_total = 0
+
+    for card in buildings:
+        front, body = card.front, card.body
+        own = shots.get(card.title, [])
+        has_card_photo = any(p.front.get("файл") for p in own)
+        has_field_photo = bool(front.get("фото"))
+        has_pastvu = "tmb:auto:pastvu" in body
+        has_inline = bool(st.IMAGE_LINE_RE.search(body))
+        any_photo = has_card_photo or has_field_photo or has_pastvu or has_inline
+        counts["card_photo"] += bool(own)
+        counts["card_photo_file"] += has_card_photo
+        counts["field_photo"] += has_field_photo
+        counts["pastvu"] += has_pastvu
+        counts["pastvu_only"] += has_pastvu and not own and not has_field_photo
+        counts["any_photo"] += any_photo
+        counts["no_photo"] += not any_photo
+        shots_total += len(own)
+        if not any_photo:
+            no_photo.append(card)
+        for p in own:
+            src = "—"
+            for m in NAME_RE.finditer(str(p.front.get("источник_фото") or "")):
+                src = m.group(1).strip()
+                break
+            photo_sources[src] += 1
+            photo_source_buildings[src].add(card.title)
+
+        for header, label in DESC_SECTIONS.items():
+            if header in body:
+                sections[label] += 1
+        counts["templ_lead"] += "<!-- tmb:lead -->" in body
+        counts["wiki_lead"] += "## Из Википедии" in body
+        has_desc = any(header in body for header in DESC_SECTIONS)
+        counts["has_desc"] += has_desc
+        counts["templ_only"] += ("<!-- tmb:lead -->" in body) and not has_desc
+        bodies.append(len(body))
+        counts["big"] += len(body) >= 400
+        counts["footnotes"] += len(st.footnote_defs(body))
+        srcs = _sources_from_footnotes(body)
+        for name in srcs:
+            footnote_sources[name] += 1
+        counts["multi_src"] += len(srcs) >= 2
+
+        categories[str(front.get("категория_охраны") or "")] += 1
+        statuses[str(front.get("статус") or "")] += 1
+
+        for field, _label in KEY_FIELDS:
+            present = _authors(card) if field == "автор" else bool(front.get(field))
+            keys[field] += bool(present)
+        for value in front.get("улицы") or []:
+            for m in NAME_RE.finditer(str(value)):
+                streets[m.group(1).strip()] += 1
+
+    s.update({
+        "counts": counts,
+        "categories": categories,
+        "statuses": statuses,
+        "keys": keys,
+        "sections": sections,
+        "footnote_sources": footnote_sources,
+        "photo_sources": photo_sources,
+        "photo_source_buildings": {k: len(v) for k, v in photo_source_buildings.items()},
+        "streets": streets,
+        "shots_total": shots_total,
+        "no_photo": sorted(no_photo, key=lambda c: c.title),
+        "mean_body": round(statistics.mean(bodies)) if bodies else 0,
+        "median_body": round(statistics.median(bodies)) if bodies else 0,
+    })
+    return s
+
+
+def render(s: dict) -> list[str]:
+    total = s["total"]
+    c = s["counts"]
+    out: list[str] = [
+        f"{total} карточек зданий: объекты культурного наследия, выявленные и исторически "
+        "ценные объекты Тамбова. Ниже — чем они наполнены: снимки, откуда описание, "
+        "внешние ключи и ссылки, охрана и статус, источники, улицы. Собрано `tmb buildings`; "
+        "сводка по всему дереву — в [[Статистика|Статистике]].",
+        "",
+        "## Фото",
+        "",
+    ]
+    out += _table(["Что со снимком", "Зданий", "Доля"], [
+        ["карточка-фотография, файл у нас", c["card_photo"], _pct(c["card_photo"], total)],
+        ["поле `фото` — Викисклад, прямо в карточке", c["field_photo"], _pct(c["field_photo"], total)],
+        ["только ссылки PastVu («Фотографии рядом»)", c["pastvu_only"], _pct(c["pastvu_only"], total)],
+        ["**с каким-либо снимком**", f"**{c['any_photo']}**", _pct(c["any_photo"], total)],
+        ["**без фото**", f"**{c['no_photo']}**", _pct(c["no_photo"], total)],
+    ])
+    out.append(f"Снимков в карточках-фотографиях зданий: **{s['shots_total']}** "
+               f"(у {c['card_photo']} зданий).")
+    out.append("")
+    if s["photo_sources"]:
+        out += _table(["Источник снимков", "Снимков", "Зданий"], [
+            [f"[[{src}]]" if src != "—" else "—",
+             n, s["photo_source_buildings"].get(src, 0)]
+            for src, n in s["photo_sources"].most_common()
+        ])
+    out += ["## Описание", ""]
+    rows = [[label, n, _pct(n, total)] for label, n in s["sections"].most_common()]
+    rows.append(["**есть текст-описание**", f"**{c['has_desc']}**", _pct(c["has_desc"], total)])
+    rows.append(["только шаблонный лид из полей карточки", c["templ_only"],
+                 _pct(c["templ_only"], total)])
+    rows.append(["**без текста-описания вовсе**", f"**{total - c['has_desc']}**",
+                 _pct(total - c["has_desc"], total)])
+    out += _table(["Откуда текст", "Зданий", "Доля"], rows)
+    out += [
+        f"Тело карточки: в среднем **{s['mean_body']}** знаков (медиана {s['median_body']}), "
+        f"≥400 знаков — у **{c['big']}**; сносок — **{c['footnotes']}** "
+        f"(в среднем {c['footnotes'] // max(total, 1)} на карточку); "
+        f"с двумя и более разными источниками — **{c['multi_src']}**.",
+        "",
+        "## Ссылки и ключи",
+        "",
+    ]
+    out += _table(["Поле", "Есть", "Доля"], [
+        [f"`{field}` — {label}", s["keys"][field], _pct(s["keys"][field], total)]
+        for field, label in KEY_FIELDS
+    ])
+    out += ["## Охрана и статус", "", "### Категория охраны", ""]
+    cat_rows = []
+    for code in CATEGORY_ORDER:
+        if s["categories"].get(code):
+            cat_rows.append([code, CATEGORY_HINT.get(code, ""), s["categories"][code]])
+    rest = sum(n for code, n in s["categories"].items() if code not in CATEGORY_HINT)
+    if rest:
+        cat_rows.append(["—", "категория не указана", rest])
+    out += _table(["Код", "Что значит", "Зданий"], cat_rows)
+    out += ["### Сохранность (поле `статус`)", ""]
+    stat_rows = [[name, s["statuses"].get(name, 0)] for name in STATUS_ORDER
+                 if s["statuses"].get(name)]
+    unset = s["statuses"].get("", 0)
+    if unset:
+        stat_rows.append(["не указан", unset])
+    out += _table(["Статус", "Зданий"], stat_rows)
+    out.append("Утраченные и повреждённые по десятилетиям — [[Утраченные здания]].")
+    out.append("")
+    out += ["## Источники", "", "По сноскам в карточках:", ""]
+    out += _table(["Источник", "Зданий"], [
+        [f"[[{name}]]", n] for name, n in s["footnote_sources"].most_common(12)
+    ])
+    field_src = collections.Counter(
+        str(card.front.get("источник") or "—") for card in s["cards"])
+    out += ["По полю `источник`:", ""]
+    out += _table(["Источник", "Зданий"], [
+        [name if name == "—" else name, n] for name, n in field_src.most_common(6)
+    ])
+    out += ["## Улицы", "", "Больше всего зданий:", ""]
+    out += _table(["Улица", "Зданий"], [
+        [f"[[{name}]]", n] for name, n in s["streets"].most_common(15)
+    ])
+    if s["no_photo"]:
+        out += [f"## Без фото ({len(s['no_photo'])})", "",
+                "Карточки, у которых нет ни снимка в карточке, ни ссылок PastVu:", ""]
+        out += [f"- [[{card.title}]]" for card in s["no_photo"]]
+        out.append("")
+    return out
+
+
+def build_page(dry_run: bool = False) -> Path:
+    """Служебная страница «Здания — статистика» в данные/служебное/."""
+    body = "\n".join(render(collect())).strip()
+    path = st.DATA / "служебное" / (PAGE + ".md")
+    if dry_run:
+        return path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = (st.dump_front({"type": "список", "aliases": [], "tags": ["служебное"]})
+            + "\n" + AUTO_NOTE + "\n\n# " + PAGE + "\n\n" + body + "\n")
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def report(s: dict) -> None:
+    total = s["total"]
+    c = s["counts"]
+    print(f"зданий: {total}")
+    print(f"  фото: с карточкой-фотографией {c['card_photo']} ({s['shots_total']} снимков), "
+          f"поле «фото» {c['field_photo']}, только PastVu {c['pastvu_only']}")
+    print(f"  с каким-либо снимком: {c['any_photo']} ({_pct(c['any_photo'], total)}), "
+          f"без фото: {c['no_photo']} ({_pct(c['no_photo'], total)})")
+    print("  описание: " + ", ".join(f"{label} {n}" for label, n in s["sections"].most_common()))
+    print(f"  шаблонный лид: {c['templ_lead']}, без описания: {total - c['has_desc']}, "
+          f"тело в среднем {s['mean_body']} знаков, сносок {c['footnotes']}")
+    print("  ключи: " + ", ".join(f"{field} {s['keys'][field]}" for field, _ in KEY_FIELDS))
+    print("  категории: " + ", ".join(f"{k or '—'} {v}" for k, v in s["categories"].most_common()))
+    print("  статус: " + ", ".join(f"{k or '—'} {v}" for k, v in s["statuses"].most_common()))
+    print("  источники по сноскам: " + ", ".join(
+        f"{name} {n}" for name, n in s["footnote_sources"].most_common(5)))
+    print("  улицы: " + ", ".join(f"{name} {n}" for name, n in s["streets"].most_common(5)))
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="tmb buildings",
+                                     description="Статистика по зданиям: фото, описание, ссылки")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="не писать страницу, только посчитать")
+    args = parser.parse_args(argv)
+    stats = collect()
+    report(stats)
+    path = build_page(args.dry_run)
+    if args.dry_run:
+        print(f"страница не записана: {path.relative_to(st.ROOT)}")
+    else:
+        print(f"страница: {path.relative_to(st.ROOT)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
