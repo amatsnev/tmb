@@ -35,6 +35,14 @@ class DupCoreTest(unittest.TestCase):
         self.assertEqual(tmb._dup_core("Никольская церковь (Тамбов)"),
                          "никольская церковь (тамбов)")
 
+    def test_strips_okn_city_photo_number(self):
+        # Нумерованные снимки одного объекта — не дубли между собой.
+        self.assertEqual(tmb._dup_core("Дом Н.А. Никифорова — фото реестра ОКН 3"),
+                         "дом н.а. никифорова")
+        self.assertEqual(
+            tmb._dup_core("Усадьба тамбовского мещанина И.С. Степанова. Флигель — фото реестра ОКН 6"),
+            "усадьба тамбовского мещанина и.с. степанова. флигель")
+
 
 class SimilarCoresTest(unittest.TestCase):
     def test_matches_brute_force_on_fixed_sample(self):

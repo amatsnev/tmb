@@ -428,10 +428,13 @@ def cmd_stats(args) -> int:
 ADDR_SUFFIX_RE = re.compile(
     r"\s*\(\s*(?:улица|ул\.|переулок|проезд|бульвар|площадь|шоссе|набережная|"
     r"Кронштадтская|Советская|Комсомольская|Пролетарская)[^)]*\)\s*$")
+# Номер снимка одного объекта: «Дом (…) — фото реестра ОКН 3» — та же сущность.
+PHOTO_NUMBER_RE = re.compile(r"\s*[—–-]\s*фото реестра ОКН\s*\d+\s*$", re.I)
 
 
 def _dup_core(title: str) -> str:
     """Имя без уточнения в скобках: «Жилой дом (Советская улица, 5)» → «Жилой дом»."""
+    title = PHOTO_NUMBER_RE.sub("", title)
     return ADDR_SUFFIX_RE.sub("", title).strip().lower()
 
 
@@ -573,6 +576,9 @@ def main(argv=None) -> int:
     if cmd == "pastvu":
         import tmb_pastvu
         return tmb_pastvu.main(argv[1:])
+    if cmd == "okn-city":
+        import tmb_okncity
+        return tmb_okncity.main(argv[1:])
     if cmd == "photo":
         import tmb_photo
         return tmb_photo.main(argv[1:])
@@ -624,6 +630,7 @@ def main(argv=None) -> int:
     # Команды, которые разбирают аргументы в своих модулях (см. выше).
     for name, help_text in (("related", "секция «Связанное» из frontmatter"),
                             ("pastvu", "ссылки на старые фото рядом (PastVu)"),
+                            ("okn-city", "реестр ОКН города Тамбова: справки и фото"),
                             ("telegram", "фото из публичной ленты Telegram-канала"),
                             ("photo", "фотографии: карточки, импорт, карта"),
                             ("status", "сохранность зданий: отчёт об утрате и запись статуса"),

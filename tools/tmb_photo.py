@@ -835,13 +835,13 @@ def _by_target(photos: list[st.Card], index: dict) -> dict[str, list[st.Card]]:
 def _photo_line(photo: st.Card) -> str:
     front = photo.front
     year, _ = _front_year(front)
-    label = str(year) if year else (str(front.get("датировка_текстом") or "—"))
+    label = str(year) if year else str(front.get("датировка_текстом") or "").strip()
     if front.get("файл"):
-        return f"- {label} — [[{photo.title}]]"
-    url = str(front.get("ссылка") or "")
-    if url:
-        return f"- {label} — [{photo.title}]({url}) — файла нет"
-    return f"- {label} — [[{photo.title}]]"
+        line = f"[[{photo.title}]]"
+    else:
+        url = str(front.get("ссылка") or "")
+        line = f"[{photo.title}]({url}) — файла нет" if url else f"[[{photo.title}]]"
+    return f"- {label} — {line}" if label else f"- {line}"
 
 
 def build_blocks(dry_run: bool = False) -> int:
@@ -990,7 +990,7 @@ def build_years() -> int:
         lines.append("")
         for photo in group:
             date, _ = _front_year(photo.front)
-            lines.append(f"- {date or '—'} — [[{photo.title}]]")
+            lines.append(f"- {date} — [[{photo.title}]]" if date else f"- [[{photo.title}]]")
         lines.append("")
     return _write_service_years("\n".join(lines))
 
