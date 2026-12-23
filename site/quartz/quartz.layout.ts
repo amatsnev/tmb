@@ -3,6 +3,7 @@ import * as Component from "./quartz/components"
 import Infobox from "./quartz/tmb/Infobox"
 import Map from "./quartz/tmb/Map"
 import CityMap from "./quartz/tmb/CityMap"
+import Audioguide from "./quartz/tmb/Audioguide"
 import PageTitle from "./quartz/tmb/PageTitle"
 import HomeLogo from "./quartz/tmb/HomeLogo"
 
@@ -30,6 +31,9 @@ export const defaultContentPageLayout: PageLayout = {
     Component.ArticleTitle(),
     Component.ContentMeta(),
     Component.TagList(),
+    // Плашка «Аудиогид» — сразу под шапкой карточки, если в поле `аудиогид`
+    // есть ссылки на экспонаты «Артефакта» (`tmb artefact`).
+    Audioguide(),
     // На телефоне инфобокс и карта стоят в правой колонке (она уезжает под
     // статью и там сжимается в ряд) — поэтому на мобиле они рендерятся здесь,
     // сразу под заголовком, а на десктопе остаются в правой колонке.

@@ -1,0 +1,49 @@
+// Плашка «Аудиогид» под заголовком карточки: заметная ссылка на экспонат
+// «Артефакта» (поле `аудиогид`). Цвета — из темы Quartz: в светлой теме
+// тёмно-синяя плашка с белым текстом, в тёмной — светлая с тёмным.
+
+.tmb-audioguide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.5rem;
+  margin: 0.5rem 0 0.2rem;
+}
+
+// Выше по специфичности, чем общие `a`/`a:hover` из base.scss.
+.tmb-audioguide-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.28rem 0.7rem 0.28rem 0.55rem;
+  border-radius: 999px;
+  background: var(--secondary);
+  color: var(--light);
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-decoration: none;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.tmb-audioguide-link:hover,
+.tmb-audioguide-link:focus-visible {
+  color: var(--light);
+  transform: translateY(-1px);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.25);
+}
+
+.tmb-audioguide-icon {
+  flex: none;
+  width: 1.15em;
+  height: 1.15em;
+}
+
+.tmb-audioguide-label {
+  white-space: nowrap;
+}
+
+.tmb-audioguide-note {
+  font-weight: 400;
+  opacity: 0.8;
+}
