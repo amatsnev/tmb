@@ -442,6 +442,10 @@ async function buildMap(
 ): Promise<Built> {
   if (provider === "yandex") {
     const ymaps = await loadYandex()
+    // Пока грузился API, SPA-переход мог убрать страницу карты из документа.
+    // На отцепленном узле Яндекс падает внутри себя, и это ломает очередь
+    // `ymaps.ready` для всех следующих карт — поэтому не строим.
+    if (!canvas.isConnected) throw new Error("карта уже не на странице")
     const map = new ymaps.Map(canvas, {
       center,
       zoom,
@@ -466,6 +470,7 @@ async function buildMap(
     }
   }
   const L = await loadLeaflet(assets)
+  if (!canvas.isConnected) throw new Error("карта уже не на странице")
   const map = L.map(canvas, { scrollWheelZoom: false }).setView(center, zoom)
   L.tileLayer(OSM_TILES, {
     subdomains: "abcd",
@@ -510,8 +515,14 @@ async function setup(node: HTMLElement): Promise<void> {
     if (statusEl) statusEl.textContent = text
   }
 
+  // Страницу могли убрать из документа, пока грузились данные или API подложки
+  // (SPA-переход): тогда карту строить не на чем, и после каждого await сверяемся.
+  let disposed = false
+  const gone = () => disposed || !node.isConnected
+
   say("загружаю карту…")
   const { photo, buildings, index } = await loadData(assets)
+  if (gone()) return
   const bySegment = buildIndex(index)
   const slugFor = (title: string) => titleToSlug(title, bySegment)
 
@@ -570,6 +581,7 @@ async function setup(node: HTMLElement): Promise<void> {
   // на свежий (Яндекс и Leaflet оставляют на нём свои классы и DOM), новую
   // строим с тем же центром и зумом.
   const mount = async (next: string, view: { center: [number, number]; zoom: number }) => {
+    if (gone()) return
     if (built) {
       try {
         built.destroy()
@@ -583,12 +595,23 @@ async function setup(node: HTMLElement): Promise<void> {
     currentCanvas.replaceWith(fresh)
     currentCanvas = fresh
     built = await buildMap(fresh, next, view.center, view.zoom, assets)
+    if (gone()) {
+      try {
+        built.destroy()
+      } catch (err) {
+        /* карта уже уничтожена */
+      }
+      built = null
+      return
+    }
     built.watchView(writeViewSoon)
   }
 
   await mount(provider, { center, zoom })
+  if (gone() || !built) return
 
   ;(window as any).addCleanup?.(() => {
+    disposed = true
     window.clearTimeout(urlTimer)
     if (!built) return
     try {

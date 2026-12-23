@@ -4,12 +4,23 @@
 // "osm" — Leaflet с тайлами OpenStreetMap (лежит в /static/tmb/leaflet/).
 // Загрузчики провайдеров — в map-loader.ts (ими же пользуется «Фотокарта»).
 
-import { MAP_PROVIDER } from "./map-config"
+import { CITY_MAP_SLUG, CITY_MAP_ZOOM, MAP_PROVIDER } from "./map-config"
 import { loadLeaflet, loadYandex, persistYandexStyles, watchYandexStyles } from "./map-loader"
+
+// Мини-карта могла исчезнуть из документа, пока грузился API провайдера:
+// SPA-переход на другую страницу убирает её узел (micromorph), а промис
+// загрузчика резолвится уже потом. Строить карту на таком узле нельзя — Яндекс
+// падает внутри себя (`getAttribute` у null), и это ломает общую очередь
+// `ymaps.ready`: тогда не поднимается и «Карта Тамбова», куда мы только что
+// перешли (клик по «На карте города» сразу после открытия карточки).
+function canvasGone(node: HTMLElement, canvas: HTMLElement): boolean {
+  return !node.isConnected || node.querySelector(".tmb-map-canvas") !== canvas
+}
 
 function initYandexMap(node: HTMLElement, canvas: HTMLElement, lat: number, lon: number) {
   loadYandex()
     .then((ymaps: any) => {
+      if (canvasGone(node, canvas)) return
       const map = new ymaps.Map(canvas, {
         center: [lat, lon],
         zoom: 16,
@@ -50,6 +61,7 @@ function initYandexMap(node: HTMLElement, canvas: HTMLElement, lat: number, lon:
 function initOsmMap(node: HTMLElement, canvas: HTMLElement, lat: number, lon: number) {
   loadLeaflet(node.dataset.assets || "/static/tmb/leaflet/")
     .then((L: any) => {
+      if (canvasGone(node, canvas)) return
       const map = L.map(canvas, {
         scrollWheelZoom: false,
         attributionControl: true,
@@ -76,6 +88,7 @@ function initOsmMap(node: HTMLElement, canvas: HTMLElement, lat: number, lon: nu
 }
 
 function initMaps() {
+  fixCityMapLinks()
   const nodes = document.querySelectorAll<HTMLElement>(".tmb-map")
   for (const node of nodes) {
     if (node.dataset.tmbMapReady) continue
@@ -94,6 +107,29 @@ function initMaps() {
     } else {
       initOsmMap(node, canvas, lat, lon)
     }
+  }
+}
+
+// Ссылка «На карте города» несёт координаты объекта и зум в query. Но Quartz-SPA
+// при переходе переписывает относительные href как `pathname + hash`
+// (normalizeRelativeURLs), и `?lat=..&lon=..&z=17` у ссылки пропадает: карточка,
+// открытая кликом с карты или из каталога, ведёт на общую карту без зума и без
+// объекта в центре. Поэтому на каждом `nav` собираем href заново — абсолютным
+// URL, который normalizeRelativeURLs уже не трогает.
+function fixCityMapLinks(): void {
+  const links = document.querySelectorAll<HTMLAnchorElement>(".tmb-map-link.city")
+  for (const link of Array.from(links)) {
+    const node = link.closest<HTMLElement>(".tmb-map")
+    if (!node) continue
+    const lat = Number(node.dataset.lat)
+    const lon = Number(node.dataset.lon)
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue
+    const href = link.getAttribute("href")
+    const url = new URL(href || `../${CITY_MAP_SLUG}`, document.baseURI)
+    url.searchParams.set("lat", lat.toFixed(6))
+    url.searchParams.set("lon", lon.toFixed(6))
+    url.searchParams.set("z", String(CITY_MAP_ZOOM))
+    link.href = url.href
   }
 }
 
