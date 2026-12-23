@@ -40,8 +40,9 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      - name: Зависимости Python (нужен только PyYAML)
-        run: pip install pyyaml
+      # Pillow нужен тестам фото (tests/test_photo.py), PyYAML — всему остальному.
+      - name: Зависимости Python (PyYAML и Pillow)
+        run: pip install pyyaml pillow
 
       # То же, что делает tools/pre-commit перед коммитом.
       - name: validate / links / dups
