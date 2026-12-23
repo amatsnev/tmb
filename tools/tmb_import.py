@@ -1500,6 +1500,13 @@ def _imageinfo(site_api: str, names: list[str], cache_prefix: str) -> dict[str, 
                              headers={"Content-Type": "application/x-www-form-urlencoded"},
                              pause=0.7)
         print(f"  {cache_prefix}: пакет {number}/{total}", flush=True)
+        # Имена из Викигида приходят с подчёркиваниями («Тамбов._Конюшня.jpg»),
+        # API отдаёт их нормализованными (с пробелами) — возвращаем исходное имя,
+        # иначе карточка не находит свой файл.
+        alias = {n["to"].split(":", 1)[1]: n["from"].split(":", 1)[1]
+                 for n in payload.get("query", {}).get("normalized") or []}
+        alias.update({n["to"].split(":", 1)[1]: n["from"].split(":", 1)[1]
+                      for n in payload.get("query", {}).get("converted") or []})
         for page in payload.get("query", {}).get("pages", {}).values():
             if "imageinfo" not in page:
                 continue
@@ -1510,6 +1517,7 @@ def _imageinfo(site_api: str, names: list[str], cache_prefix: str) -> dict[str, 
                 return clean_markup(str(meta.get(field, {}).get("value", "")))
 
             name = page["title"].split(":", 1)[1]
+            name = alias.get(name, name)
             out[name] = {"url": info.get("url", ""), "лицензия": val("LicenseShortName"),
                          "автор_фото": val("Artist"),
                          "дата_съёмки": clean_photo_date(val("DateTimeOriginal")) or ""}
