@@ -57,8 +57,7 @@ const CityMap: QuartzComponent = (props: QuartzComponentProps) => {
             <input class="tmb-cm-basemap" type="radio" name="tmb-cm-basemap" value="yandex" /> Яндекс
           </label>
           <label>
-            <input class="tmb-cm-basemap" type="radio" name="tmb-cm-basemap" value="osm" /> OSM без
-            магазинов
+            <input class="tmb-cm-basemap" type="radio" name="tmb-cm-basemap" value="osm" /> OSM
           </label>
         </div>
         <span class="tmb-cm-count"></span>

@@ -406,10 +406,13 @@ type Built = {
   destroy: () => void
 }
 
-// Подложка OSM — Carto Positron: без POI (магазинов, кафе, вывесок), в отличие
-// от схемы Яндекса и стандартных тайлов openstreetmap.org.
-const OSM_TILES = "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
-const OSM_ATTRIBUTION = "© OpenStreetMap contributors © CARTO"
+// Подложка OSM — стандартные тайлы openstreetmap.org (те же, что у мини-карты).
+// Раньше здесь был Carto Positron (без магазинов и POI), но с 2025 г. Carto без
+// API-ключа отдаёт вместо карты заглушку «API KEY REQUIRED» — и с любым Referer.
+// Esri Light Gray не подходит: у него нет тайлов z≥17, а карта с карточки
+// открывается как раз на z=17.
+const OSM_TILES = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+const OSM_ATTRIBUTION = "© OpenStreetMap contributors"
 
 // Вид карты в адресе страницы: «Карта Тамбова?lat=..&lon=..&z=..». Так на карту
 // приходят с карточки объекта (ссылка на мини-карте) — карта открывается на нём,
@@ -475,8 +478,7 @@ async function buildMap(
   if (!canvas.isConnected) throw new Error("карта уже не на странице")
   const map = L.map(canvas, { scrollWheelZoom: false }).setView(center, zoom)
   L.tileLayer(OSM_TILES, {
-    subdomains: "abcd",
-    maxZoom: 20,
+    maxZoom: 19,
     attribution: OSM_ATTRIBUTION,
   }).addTo(map)
   return {
