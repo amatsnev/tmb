@@ -469,7 +469,9 @@ async function buildMap(
       destroy: () => map.destroy(),
     }
   }
-  const L = await loadLeaflet(assets)
+  // assets — это /static/tmb/ (там же photo-map.json и building-map.json),
+  // а leaflet.js и leaflet.css лежат в /static/tmb/leaflet/ — как у мини-карты.
+  const L = await loadLeaflet(assets + "leaflet/")
   if (!canvas.isConnected) throw new Error("карта уже не на странице")
   const map = L.map(canvas, { scrollWheelZoom: false }).setView(center, zoom)
   L.tileLayer(OSM_TILES, {
