@@ -14,9 +14,10 @@
   источники — по сноскам (кто цитируется) и по полю `источник`;
   улицы — где зданий больше всего.
 
-  Ещё пишет данные и страницу «Карта зданий»: объекты с координатами (здание,
+  Ещё пишет данные и страницу «Карта Тамбова»: объекты с координатами (здание,
   храм, сооружение, учреждение, предприятие) и признаком «есть фото» —
-  `site/static/tmb/building-map.json` для компонента BuildingMap.
+  `site/static/tmb/building-map.json` для компонента CityMap (на одной карте со
+  слоями снимков из `photo-map.json`, см. tools/tmb_photo.py).
 
   tmb buildings             — напечатать сводку
   tmb buildings --dry-run   — то же плюс что записала бы страница, не записывая
@@ -37,9 +38,9 @@ import tmb_store as st  # noqa: E402
 
 AUTO_NOTE = "<!-- tmb:auto — собрано `tmb gen`, руками не править -->"
 PAGE = "Здания — статистика"
-MAP_PAGE = "Карта зданий"
+MAP_PAGE = "Карта Тамбова"
 NAME_RE = re.compile(r"\[\[([^\]|#]+)")
-# Классы, которые считаем зданиями на карте «Карта зданий» (у всех есть координаты).
+# Классы, которые считаем объектами на карте «Карта Тамбова» (у всех есть координаты).
 BUILDING_KINDS = ("здание", "храм", "сооружение", "учреждение", "предприятие")
 
 # Расшифровка `категория_охраны` (так её подписывает поле `охрана_текстом`).
@@ -126,7 +127,7 @@ def photo_state(card: st.Card, own: list[st.Card]) -> dict:
     """Признаки снимков у карточки: свои фотографии, поле `фото`, PastVu, картинка в теле.
 
     Одни и те же признаки идут и в статистику «Здания — статистика», и в фильтр
-    «с фото / без фото» на странице «Карта зданий».
+    «с фото / без фото» на странице «Карта Тамбова».
     """
     front, body = card.front, card.body
     has_card_file = any(p.front.get("файл") for p in own)
@@ -343,7 +344,7 @@ def build_page(dry_run: bool = False) -> Path:
     return _write_service(PAGE, PAGE, body)
 
 
-# --- карта зданий (building-map.json) и страница «Карта зданий» ------------
+# --- карта Тамбова (building-map.json) и страница «Карта Тамбова» ----------
 
 def _coords(value) -> tuple[float, float] | None:
     if isinstance(value, (list, tuple)) and len(value) == 2:
@@ -379,7 +380,7 @@ def _thumb_url(own: list[st.Card], front: dict) -> str | None:
 
 
 def map_entries(cards: list[st.Card] | None = None) -> tuple[list[dict], dict]:
-    """Объекты для карты зданий (`building-map.json`) и счётчики по ним."""
+    """Объекты для карты Тамбова (`building-map.json`) и счётчики по ним."""
     cards = list(cards) if cards is not None else st.iter_cards()
     index = st.build_index(cards)
     shots = photo_targets(cards, index)
@@ -425,7 +426,7 @@ def map_entries(cards: list[st.Card] | None = None) -> tuple[list[dict], dict]:
 
 
 def build_map(dry_run: bool = False) -> int:
-    """`site/static/tmb/building-map.json`: объекты для страницы «Карта зданий»."""
+    """`site/static/tmb/building-map.json`: объекты для страницы «Карта Тамбова»."""
     entries, stats = map_entries()
     payload = {
         "center": [52.7167, 41.4528],
@@ -444,39 +445,58 @@ def build_map(dry_run: bool = False) -> int:
     return 0
 
 
-def _render_map_page(stats: dict) -> str:
+def _render_map_page(stats: dict, photo: dict | None = None) -> str:
     kinds = ", ".join(
         f"{kind} — {stats[f'kind:{kind}']} (с фото {stats.get(f'kind_photo:{kind}', 0)})"
         for kind in BUILDING_KINDS if stats.get(f"kind:{kind}")
     )
     total = stats.get("total", 0)
-    photo = stats.get("photo", 0)
+    with_photo = stats.get("photo", 0)
     no_photo = stats.get("no_photo", 0)
     return (
-        "Большая карта зданий Тамбова: точка — объект с координатами из карточки "
-        "(здание, храм, сооружение, учреждение, предприятие). Утраченные и повреждённые "
-        "показаны серым маркером.\n\n"
-        "Фильтр «Показывать» переключает: **все** → **с фото** → **без фото**. "
-        "«Есть фото» — снимок в карточке (фотокарточка с файлом, поле `фото` с Викисклада, "
-        "ссылки PastVu или картинка в теле) — те же признаки, что считает "
-        "[[Здания — статистика]].\n\n"
-        f"На карте: **{total}** объектов — с фото **{photo}**, без фото **{no_photo}**. "
+        "Большая карта Тамбова: объекты города (здание, храм, сооружение, учреждение, "
+        "предприятие) и старые снимки на одной карте. Слои переключаются чекбоксами, "
+        "годы — двумя ползунками.\n\n"
+        "- «объекты» — точка — объект с координатами из карточки, фильтр «Объекты»: "
+        "**все** → **с фото** → **без фото**. «Есть фото» — снимок в карточке "
+        "(фотокарточка с файлом, поле `фото` с Викисклада, ссылки PastVu или картинка "
+        "в теле) — те же признаки, что считает [[Здания — статистика]]. Утраченные и "
+        "повреждённые показаны серым маркером.\n"
+        "- «наши фото» — точки съёмки карточек-фотографий, подпись — год из карточки.\n"
+        "- «PastVu» — снимки открытого проекта [PastVu](https://pastvu.com/), которые "
+        "лежат там (у нас — только ссылки).\n"
+        "- «утраченные здания» — что и когда исчезло: год утраты и причина.\n\n"
+        "Строка «Подложка» переключает саму карту: **Яндекс** (схема с POI и "
+        "магазинами) или **OSM** (Carto Positron — без магазинов и POI).\n\n"
+        f"На карте: **{total}** объектов — с фото **{with_photo}**, без фото **{no_photo}**. "
         f"По классам: {kinds}. Без координат — **{stats.get('no_coords', 0)}** карточек "
         "этих классов.\n\n"
-        "Похожие страницы: [[Фотокарта]] — точки съёмки снимков; "
-        "[[Утраченные здания]] — что и когда исчезло. Данные карты — "
-        "`site/static/tmb/building-map.json`, их пересобирает `tmb gen`."
+        + (
+            f"Наших снимков: **{photo['photos']}** точек съёмки (карточек-фотографий "
+            f"{photo['cards']}), слой PastVu — **{photo['pastvu']}**, утраченных "
+            f"зданий — **{photo['lost']}**.\n\n"
+            if photo
+            else ""
+        )
+        + "Добавить снимок: `tmb photo add` (свои сканы) или `tmb photo commons` "
+        "(Викисклад); что не хватает — `tmb photo check`. Списки: "
+        "[[Фотографии по годам]], [[Фото — кандидаты]], [[Утраченные здания]]. "
+        "Данные карты — `site/static/tmb/building-map.json` и "
+        "`site/static/tmb/photo-map.json`, их пересобирает `tmb gen`."
     )
 
 
 def build_map_page(dry_run: bool = False) -> Path:
-    """Служебная страница «Карта зданий»: карту рисует компонент BuildingMap."""
+    """Служебная страница «Карта Тамбова»: карту рисует компонент CityMap."""
     _, stats = map_entries()
+    import tmb_photo
+
     path = st.DATA / "служебное" / (MAP_PAGE + ".md")
     if dry_run:
         return path
-    return _write_service(MAP_PAGE, "Карта зданий Тамбова", _render_map_page(stats),
-                          {"карта_зданий": True})
+    return _write_service(MAP_PAGE, "Карта Тамбова",
+                          _render_map_page(stats, tmb_photo.map_counts()),
+                          {"карта": True})
 
 
 def report(s: dict) -> None:

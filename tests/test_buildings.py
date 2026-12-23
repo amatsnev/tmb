@@ -144,9 +144,9 @@ class MapBuildTest(unittest.TestCase):
                 self.assertIn("lon", entry)
                 self.assertIn("photo", entry)
             self.assertIn("building-map.json", result.stdout)
-            page = (workspace / "данные" / "служебное" / "Карта зданий.md").read_text(
+            page = (workspace / "данные" / "служебное" / "Карта Тамбова.md").read_text(
                 encoding="utf-8")
-            self.assertIn("карта_зданий: true", page)
+            self.assertIn("карта: true", page)
             self.assertIn("с фото", page)
 
 

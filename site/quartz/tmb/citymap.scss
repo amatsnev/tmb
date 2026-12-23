@@ -1,10 +1,10 @@
 @use "../styles/variables.scss" as *;
 
-.tmb-pm {
+.tmb-cm {
   margin: 0 0 1.5rem 0;
 }
 
-.tmb-pm-panel {
+.tmb-cm-panel {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem 1.2rem;
@@ -14,46 +14,58 @@
   color: var(--darkgray);
 }
 
-.tmb-pm-filter,
-.tmb-pm-layers {
+.tmb-cm-filter,
+.tmb-cm-layers,
+.tmb-cm-modes,
+.tmb-cm-basemaps {
   display: flex;
   align-items: center;
   gap: 0.5rem;
 }
 
 // Чекбоксов слоёв четыре — на узком экране им нужен перенос, иначе последний
-// («объекты без фото») уезжает за правый край и распирает страницу.
-.tmb-pm-layers {
+// («утраченные здания») уезжает за правый край и распирает страницу.
+.tmb-cm-layers {
   flex-wrap: wrap;
   row-gap: 0.3rem;
 }
 
-.tmb-pm-years {
+.tmb-cm-label {
+  color: var(--gray);
+}
+
+.tmb-cm-years {
   min-width: 5.5rem;
   font-variant-numeric: tabular-nums;
   color: var(--dark);
 }
 
-.tmb-pm-panel input[type="range"] {
+.tmb-cm-panel input[type="range"] {
   width: 8rem;
   accent-color: var(--secondary);
 }
 
 // У Quartz общее правило input[type="checkbox"] { margin-inline-start: -1.4rem }
-// (для чек-листов в статье) — в нашей панели оно утаскивало чекбоксы слоёв
+// (для чек-листов в статье) — в нашей панели оно утаскивало бы переключатели
 // за левый край.
-.tmb-pm-panel input[type="checkbox"] {
+.tmb-cm-panel input[type="checkbox"],
+.tmb-cm-panel input[type="radio"] {
   margin: 0;
 }
 
-.tmb-pm-panel label {
+.tmb-cm-panel input[type="radio"] {
+  accent-color: var(--secondary);
+}
+
+.tmb-cm-panel label {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
   white-space: nowrap;
+  cursor: pointer;
 }
 
-.tmb-pm-reset {
+.tmb-cm-reset {
   font: inherit;
   color: var(--secondary);
   background: none;
@@ -63,16 +75,16 @@
   cursor: pointer;
 }
 
-.tmb-pm-reset:hover {
+.tmb-cm-reset:hover {
   background: var(--highlight);
 }
 
-.tmb-pm-count {
+.tmb-cm-count {
   color: var(--gray);
   font-variant-numeric: tabular-nums;
 }
 
-.tmb-pm-canvas {
+.tmb-cm-canvas {
   box-sizing: border-box;
   width: 100%;
   height: min(70vh, 620px);
@@ -82,32 +94,32 @@
   z-index: 1;
 }
 
-.tmb-pm-status {
+.tmb-cm-status {
   font-size: 0.8rem;
   color: var(--gray);
   margin-top: 0.35rem;
   min-height: 1.1rem;
 }
 
-.tmb-pm .leaflet-container {
+.tmb-cm .leaflet-container {
   font: inherit;
   background: var(--lightgray);
 }
 
-.tmb-pm .leaflet-control-attribution {
+.tmb-cm .leaflet-control-attribution {
   font-size: 0.62rem;
   background: rgba(255, 255, 255, 0.75);
   color: #333;
 }
 
-/* Содержимое попапа: миниатюра, подпись, связи */
-.tmb-pm-popup {
+/* Содержимое попапа: миниатюра, подпись, связи, метаданные объекта */
+.tmb-cm-popup {
   width: 220px;
   font-size: 0.85rem;
   line-height: 1.25;
 }
 
-.tmb-pm-popup img {
+.tmb-cm-popup img {
   display: block;
   width: 220px;
   max-height: 160px;
@@ -116,31 +128,36 @@
   margin-bottom: 0.3rem;
 }
 
-.tmb-pm-popup-title {
+.tmb-cm-popup-title {
   font-weight: 600;
   margin-bottom: 0.15rem;
 }
 
-.tmb-pm-popup-meta {
+.tmb-cm-popup-meta {
   color: #555;
   margin-bottom: 0.2rem;
 }
 
-.tmb-pm-popup-targets {
+.tmb-cm-popup-targets {
   color: #555;
 }
 
-.tmb-pm-popup a {
+.tmb-cm-popup-photo {
+  color: #555;
+  margin-top: 0.2rem;
+}
+
+.tmb-cm-popup a {
   color: var(--secondary);
 }
 
-.tmb-pm-popup a.external {
+.tmb-cm-popup a.external {
   display: inline-block;
   margin-top: 0.25rem;
 }
 
-/* Несколько снимков в одной точке: один попап — список всех снимков */
-.tmb-pm-popup-group {
+/* Несколько снимков или объектов в одной точке: один попап — список всех */
+.tmb-cm-popup-group {
   width: 220px;
   max-height: 55vh;
   overflow-y: auto;
@@ -148,45 +165,47 @@
   line-height: 1.25;
 }
 
-.tmb-pm-popup-group .tmb-pm-popup {
+.tmb-cm-popup-group .tmb-cm-popup {
   width: auto;
 }
 
-.tmb-pm-popup-group .tmb-pm-popup + .tmb-pm-popup {
+.tmb-cm-popup-group .tmb-cm-popup + .tmb-cm-popup {
   border-top: 1px solid #ddd;
   margin-top: 0.5rem;
   padding-top: 0.5rem;
 }
 
-.tmb-pm-popup-obj {
-  color: #6b5a2a;
-  margin-top: 0.2rem;
-}
-
 // Панель фильтров на телефоне: два ползунка по 8rem + подпись и счётчик давали
 // 452 px при 362 доступных и растягивали страницу по ширине.
 @media all and ($mobile) {
-  .tmb-pm-panel {
+  .tmb-cm-panel {
     gap: 0.35rem 0.6rem;
     font-size: 0.8rem;
   }
 
-  .tmb-pm-filter,
-  .tmb-pm-layers {
+  .tmb-cm-filter,
+  .tmb-cm-layers,
+  .tmb-cm-modes,
+  .tmb-cm-basemaps {
     width: 100%;
     gap: 0.4rem;
   }
 
-  .tmb-pm-layers {
+  .tmb-cm-layers {
     flex-wrap: wrap;
     gap: 0.3rem 0.5rem;
   }
 
-  .tmb-pm-count {
+  .tmb-cm-modes,
+  .tmb-cm-basemaps {
+    flex-wrap: wrap;
+  }
+
+  .tmb-cm-count {
     flex-basis: 100%;
   }
 
-  .tmb-pm-filter {
+  .tmb-cm-filter {
     flex-wrap: wrap;
 
     input[type="range"] {
@@ -196,11 +215,11 @@
     }
   }
 
-  .tmb-pm-years {
+  .tmb-cm-years {
     min-width: 4.5rem;
   }
 
-  .tmb-pm-canvas {
+  .tmb-cm-canvas {
     height: min(60vh, 480px);
   }
 }

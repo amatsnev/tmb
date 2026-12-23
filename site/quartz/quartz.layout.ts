@@ -2,8 +2,7 @@ import { PageLayout, SharedLayout } from "./quartz/cfg"
 import * as Component from "./quartz/components"
 import Infobox from "./quartz/tmb/Infobox"
 import Map from "./quartz/tmb/Map"
-import PhotoMap from "./quartz/tmb/PhotoMap"
-import BuildingMap from "./quartz/tmb/BuildingMap"
+import CityMap from "./quartz/tmb/CityMap"
 import PageTitle from "./quartz/tmb/PageTitle"
 import HomeLogo from "./quartz/tmb/HomeLogo"
 
@@ -36,8 +35,7 @@ export const defaultContentPageLayout: PageLayout = {
     // сразу под заголовком, а на десктопе остаются в правой колонке.
     Component.MobileOnly(Infobox()),
     Component.MobileOnly(Map()),
-    PhotoMap(),
-    BuildingMap(),
+    CityMap(),
   ],
   left: [
     PageTitle(),

@@ -7,7 +7,7 @@
   tmb photo commons        — старые фото со Викисклада (свободные лицензии), с файлами
   tmb photo pastvu         — кандидаты из кэша PastVu (только ссылки) и --adopt <cid>
   tmb photo blocks         — блок «Фотографии» в карточках зданий, улиц, персон
-  tmb photo map            — site/static/tmb/photo-map.json для страницы «Фотокарта»
+  tmb photo map            — site/static/tmb/photo-map.json для страницы «Карта Тамбова»
   tmb photo years          — служебная страница «Фотографии по годам»
 
 Правило лицензий (SCHEMA.md): нет лицензии — нет файла. `лицензия: ссылка` значит
@@ -460,7 +460,7 @@ def cmd_add(args) -> int:
     if not shows:
         print("  «изображает» пусто — карточка не попадёт в блоки «Фотографии» у объектов")
     if coords is None:
-        print("  координат нет — на «Фотокарте» снимка не будет")
+        print("  координат нет — на «Карте Тамбова» снимка не будет")
     return 0
 
 
@@ -921,7 +921,7 @@ def _map_entry(card: st.Card) -> dict | None:
 
 
 def _lost_entries() -> list[dict]:
-    """Утраченные и повреждённые здания для слоя «Фотокарты»."""
+    """Утраченные и повреждённые здания для слоя «Карта Тамбова»."""
     out: list[dict] = []
     for card in st.iter_cards():
         status = str(card.front.get("статус") or "")
@@ -945,8 +945,8 @@ def _lost_entries() -> list[dict]:
     return out
 
 
-def build_map(dry_run: bool = False) -> int:
-    """`site/static/tmb/photo-map.json`: наши фото + слой-ссылки PastVu + утраченные здания."""
+def _map_payload() -> tuple[dict, dict[str, int]]:
+    """Данные `photo-map.json` (наши фото, слой PastVu, утраченные) и их счётчики."""
     entries = [e for e in (_map_entry(c) for c in photo_cards()) if e]
     lost = _lost_entries()
     pastvu: list[dict] = []
@@ -970,15 +970,29 @@ def build_map(dry_run: bool = False) -> int:
         "lost": lost,
         "generated": st.today(),
     }
+    counts = {"photos": len(entries), "pastvu": len(pastvu), "lost": len(lost)}
+    return payload, counts
+
+
+def map_counts() -> dict[str, int]:
+    """Счётчики для страницы «Карта Тамбова»: карточки-фотографии, точки, слои."""
+    _, counts = _map_payload()
+    return {"cards": len(photo_cards()), **counts}
+
+
+def build_map(dry_run: bool = False) -> int:
+    """`site/static/tmb/photo-map.json`: наши фото + слой-ссылки PastVu + утраченные здания."""
+    payload, counts = _map_payload()
+    photos, pastvu, lost = counts["photos"], counts["pastvu"], counts["lost"]
     target = st.ROOT / "site" / "static" / "tmb" / "photo-map.json"
     if dry_run:
-        print(f"photo-map.json: фото {len(entries)}, PastVu {len(pastvu)}, "
-              f"утраченных зданий {len(lost)} (не записано)")
+        print(f"photo-map.json: фото {photos}, PastVu {pastvu}, "
+              f"утраченных зданий {lost} (не записано)")
         return 0
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-    print(f"photo-map.json: фото {len(entries)}, слой PastVu {len(pastvu)}, "
-          f"утраченных зданий {len(lost)} → {target.relative_to(st.ROOT)}")
+    print(f"photo-map.json: фото {photos}, слой PastVu {pastvu}, "
+          f"утраченных зданий {lost} → {target.relative_to(st.ROOT)}")
     return 0
 
 
