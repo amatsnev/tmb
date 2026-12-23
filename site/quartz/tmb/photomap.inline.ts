@@ -3,6 +3,8 @@
 // ссылки на карточки — по /static/contentIndex.json Quartz-а.
 
 import { absUrl, loadLeaflet, loadYandex, persistYandexStyles, watchYandexStyles } from "./map-loader"
+import { buildIndex, escapeHtml, linkHtml, loadIndex, titleToSlug } from "./map-links"
+import "./build-guard"
 
 type PhotoEntry = {
   id?: string
@@ -36,6 +38,18 @@ type LostEntry = {
   cause?: string
 }
 
+// Объект с координатами из building-map.json, у которого нет ни одного снимка.
+type ObjectEntry = {
+  title: string
+  kind: string
+  lat: number
+  lon: number
+  photo: boolean
+  addr?: string
+  date?: string
+  status?: string
+}
+
 type Payload = {
   center?: [number, number]
   zoom?: number
@@ -48,7 +62,7 @@ type Item = {
   lat: number
   lon: number
   year: number | null
-  kind: "photo" | "pastvu" | "lost"
+  kind: "photo" | "pastvu" | "lost" | "object"
   html: string
   title: string
 }
@@ -58,15 +72,10 @@ type Layer = {
   visible: (on: boolean) => void
 }
 
-const dataCache = new Map<string, Promise<{ payload: Payload; index: Record<string, any> }>>()
-
-function escapeHtml(text: string): string {
-  return String(text)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-}
+const dataCache = new Map<
+  string,
+  Promise<{ payload: Payload; index: Record<string, any>; objects: ObjectEntry[] }>
+>()
 
 function loadData(assets: string) {
   const key = assets
@@ -76,45 +85,22 @@ function loadData(assets: string) {
     const payloadResp = await fetch(absUrl(assets + "photo-map.json"), { cache: "no-cache" })
     if (!payloadResp.ok) throw new Error("photo-map.json: " + payloadResp.status)
     const payload = (await payloadResp.json()) as Payload
-    let index: Record<string, any> = {}
+    const index = await loadIndex(assets)
+    let objects: ObjectEntry[] = []
     try {
-      const idxResp = await fetch(absUrl(assets + "../contentIndex.json"), { cache: "force-cache" })
-      if (idxResp.ok) index = await idxResp.json()
+      const objResp = await fetch(absUrl(assets + "building-map.json"), { cache: "no-cache" })
+      if (objResp.ok) {
+        const data = (await objResp.json()) as { buildings?: ObjectEntry[] }
+        // на «Фотокарту» идут только объекты без снимков: с фото они уже есть точками съёмки
+        objects = (data.buildings || []).filter((b) => !b.photo)
+      }
     } catch (err) {
-      console.warn("[tmb] contentIndex.json не прочитан:", err)
+      console.warn("[tmb] building-map.json не прочитан:", err)
     }
-    return { payload, index }
+    return { payload, index, objects }
   })()
   dataCache.set(key, promise)
   return promise
-}
-
-// Карточка → slug: сегмент пути карточки в Quartz — её имя файла, пробелы в дефисы.
-// Точное правило sluggify из Quartz повторяем только для частых случаев.
-function titleToSlug(title: string, bySegment: Map<string, string>): string | null {
-  const key = title
-    .replace(/\s+/g, "-")
-    .replace(/&/g, "-and-")
-    .replace(/%/g, "-percent")
-    .replace(/\?/g, "")
-    .replace(/#/g, "")
-  return bySegment.get(key) ?? bySegment.get(title) ?? null
-}
-
-function buildIndex(index: Record<string, any>): Map<string, string> {
-  const bySegment = new Map<string, string>()
-  for (const slug of Object.keys(index)) {
-    const segment = slug.split("/").pop() || slug
-    bySegment.set(segment, slug)
-  }
-  return bySegment
-}
-
-function linkHtml(assetRoot: string, slug: string | null, text: string): string {
-  const label = escapeHtml(text)
-  if (!slug) return label
-  const href = new URL(assetRoot + slug, document.baseURI).href
-  return `<a class="internal" href="${href}">${label}</a>`
 }
 
 function makePhotoItem(assetRoot: string, entry: PhotoEntry, slugFor: (t: string) => string | null): Item {
@@ -194,21 +180,92 @@ function makeLostItem(
   }
 }
 
+const OBJ_LABELS: Record<string, string> = {
+  "здание": "Здание",
+  "храм": "Храм",
+  "сооружение": "Сооружение",
+  "учреждение": "Учреждение",
+  "предприятие": "Предприятие",
+}
+
+function makeObjectItem(
+  assetRoot: string,
+  entry: ObjectEntry,
+  slugFor: (t: string) => string | null,
+): Item {
+  const slug = slugFor(entry.title)
+  const meta = [OBJ_LABELS[entry.kind] || entry.kind, entry.date, entry.status]
+    .filter(Boolean)
+    .join(" · ")
+  const html =
+    '<div class="tmb-pm-popup">' +
+    `<div class="tmb-pm-popup-title">${linkHtml(assetRoot, slug, entry.title)}</div>` +
+    (meta ? `<div class="tmb-pm-popup-meta">${escapeHtml(meta)}</div>` : "") +
+    (entry.addr ? `<div class="tmb-pm-popup-meta">${escapeHtml(entry.addr)}</div>` : "") +
+    '<div class="tmb-pm-popup-obj">объект без фото</div>' +
+    "</div>"
+  return {
+    lat: entry.lat,
+    lon: entry.lon,
+    year: null,
+    kind: "object",
+    title: entry.title,
+    html,
+  }
+}
+
+// --- снимки в одной точке -------------------------------------------------
+//
+// Несколько снимков с одинаковыми координатами (открытки одного вида, дубли)
+// кластеризатор не разводит на любом зуме — поэтому такая точка рисуется одной
+// меткой, а её попап показывает все снимки списком.
+
+function groupItems(items: Item[]): Item[][] {
+  const groups = new Map<string, Item[]>()
+  for (const item of items) {
+    const key = `${item.lat.toFixed(6)},${item.lon.toFixed(6)}`
+    const found = groups.get(key)
+    if (found) found.push(item)
+    else groups.set(key, [item])
+  }
+  return Array.from(groups.values())
+}
+
+function groupHint(items: Item[]): string {
+  return items.length > 1 ? `${items[0].title} и ещё ${items.length - 1}` : items[0].title
+}
+
+function groupHtml(items: Item[]): string {
+  if (items.length === 1) return items[0].html
+  return `<div class="tmb-pm-popup-group">${items.map((i) => i.html).join("")}</div>`
+}
+
 // --- провайдеры ---------------------------------------------------------
 
 const PRESETS: Record<string, { mark: string; cluster: string }> = {
   photo: { mark: "islands#blueCircleDotIcon", cluster: "islands#invertedBlueClusterIcons" },
   pastvu: { mark: "islands#grayCircleDotIcon", cluster: "islands#invertedGrayClusterIcons" },
   lost: { mark: "islands#brownCircleDotIcon", cluster: "islands#invertedBrownClusterIcons" },
+  object: { mark: "islands#greenCircleDotIcon", cluster: "islands#invertedGreenClusterIcons" },
 }
 
-function yandexLayer(ymaps: any, map: any, kind: "photo" | "pastvu" | "lost"): Layer {
+function yandexLayer(
+  ymaps: any,
+  map: any,
+  kind: "photo" | "pastvu" | "lost" | "object",
+): Layer {
   const useCluster = typeof ymaps.Clusterer === "function"
   const collection = useCluster
     ? new ymaps.Clusterer({
         preset: PRESETS[kind].cluster,
-        clusterDisableClickZoom: true,
         groupByCoordinates: false,
+        // На большом зуме кластеризация выключается: соседние точки расходятся
+        // на отдельные метки, а не остаются вечным кружком с числом.
+        maxZoom: 19,
+        // Клик по кружку с числом приближает карту и дробит кластер на метки;
+        // свой балун у кластера не нужен (иначе вместо приближения откроется
+        // общий балун со списком снимков).
+        hasBalloon: false,
       })
     : new ymaps.GeoObjectCollection()
   map.geoObjects.add(collection)
@@ -216,11 +273,11 @@ function yandexLayer(ymaps: any, map: any, kind: "photo" | "pastvu" | "lost"): L
   return {
     set(items: Item[]) {
       collection.removeAll()
-      const marks = items.map(
-        (item) =>
+      const marks = groupItems(items).map(
+        (group) =>
           new ymaps.Placemark(
-            [item.lat, item.lon],
-            { hintContent: item.title, balloonContentBody: item.html },
+            [group[0].lat, group[0].lon],
+            { hintContent: groupHint(group), balloonContentBody: groupHtml(group) },
             { preset },
           ),
       )
@@ -236,21 +293,27 @@ function yandexLayer(ymaps: any, map: any, kind: "photo" | "pastvu" | "lost"): L
   }
 }
 
-function leafletLayer(L: any, map: any, kind: "photo" | "pastvu" | "lost"): Layer {
+function leafletLayer(
+  L: any,
+  map: any,
+  kind: "photo" | "pastvu" | "lost" | "object",
+): Layer {
   const group = L.layerGroup().addTo(map)
   const style =
     kind === "photo"
       ? { radius: 8, color: "#284b63", fillColor: "#284b63", fillOpacity: 0.65, weight: 1.5 }
       : kind === "lost"
         ? { radius: 7, color: "#8a5a2b", fillColor: "#b07a45", fillOpacity: 0.35, weight: 1.5, dashArray: "3 3" }
-        : { radius: 5, color: "#777", fillColor: "#999", fillOpacity: 0.5, weight: 1 }
+        : kind === "object"
+          ? { radius: 5, color: "#3f7d4e", fillColor: "#3f7d4e", fillOpacity: 0.5, weight: 1.5 }
+          : { radius: 5, color: "#777", fillColor: "#999", fillOpacity: 0.5, weight: 1 }
   return {
     set(items: Item[]) {
       group.clearLayers()
-      for (const item of items) {
-        const marker = L.circleMarker([item.lat, item.lon], style)
-        marker.bindPopup(item.html, { maxWidth: 260, minWidth: 200 })
-        marker.bindTooltip(item.title)
+      for (const point of groupItems(items)) {
+        const marker = L.circleMarker([point[0].lat, point[0].lon], style)
+        marker.bindPopup(groupHtml(point), { maxWidth: 260, minWidth: 200 })
+        marker.bindTooltip(groupHint(point))
         marker.addTo(group)
       }
     },
@@ -274,6 +337,7 @@ async function setup(node: HTMLElement): Promise<void> {
   const photosEl = node.querySelector<HTMLInputElement>(".tmb-pm-photos")
   const pastvuEl = node.querySelector<HTMLInputElement>(".tmb-pm-pastvu")
   const lostEl = node.querySelector<HTMLInputElement>(".tmb-pm-lost")
+  const objectsEl = node.querySelector<HTMLInputElement>(".tmb-pm-objects")
   if (!canvas || !fromEl || !toEl) return
 
   const root = node.dataset.root || ""
@@ -284,7 +348,7 @@ async function setup(node: HTMLElement): Promise<void> {
   }
 
   say("загружаю снимки…")
-  const { payload, index } = await loadData(assets)
+  const { payload, index, objects: objectEntries } = await loadData(assets)
   const bySegment = buildIndex(index)
   const slugFor = (title: string) => titleToSlug(title, bySegment)
 
@@ -292,8 +356,9 @@ async function setup(node: HTMLElement): Promise<void> {
   const photos = (payload.photos || []).map((e) => makePhotoItem(assetRoot, e, slugFor))
   const pastvu = (payload.pastvu || []).map(makePastvuItem)
   const lost = (payload.lost || []).map((e) => makeLostItem(assetRoot, e, slugFor))
+  const objects = objectEntries.map((e) => makeObjectItem(assetRoot, e, slugFor))
 
-  if (!photos.length && !pastvu.length && !lost.length) {
+  if (!photos.length && !pastvu.length && !lost.length && !objects.length) {
     say("снимков пока нет: `tmb photo add` или `tmb photo commons`.")
     return
   }
@@ -314,6 +379,7 @@ async function setup(node: HTMLElement): Promise<void> {
   let photoLayer: Layer
   let pastvuLayer: Layer
   let lostLayer: Layer
+  let objectLayer: Layer
   let cleanup: (() => void) | undefined
 
   if (provider === "yandex") {
@@ -328,6 +394,7 @@ async function setup(node: HTMLElement): Promise<void> {
     photoLayer = yandexLayer(ymaps, map, "photo")
     pastvuLayer = yandexLayer(ymaps, map, "pastvu")
     lostLayer = yandexLayer(ymaps, map, "lost")
+    objectLayer = yandexLayer(ymaps, map, "object")
     cleanup = () => map.destroy()
   } else {
     const L = await loadLeaflet(assets)
@@ -339,6 +406,7 @@ async function setup(node: HTMLElement): Promise<void> {
     photoLayer = leafletLayer(L, map, "photo")
     pastvuLayer = leafletLayer(L, map, "pastvu")
     lostLayer = leafletLayer(L, map, "lost")
+    objectLayer = leafletLayer(L, map, "object")
     cleanup = () => map.remove()
   }
   ;(window as any).addCleanup?.(cleanup)
@@ -351,12 +419,15 @@ async function setup(node: HTMLElement): Promise<void> {
     const showPhotos = photosEl ? photosEl.checked : true
     const showPastvu = pastvuEl ? pastvuEl.checked : false
     const showLost = lostEl ? lostEl.checked : false
+    const showObjects = objectsEl ? objectsEl.checked : false
     const visiblePhotos = showPhotos ? photos.filter(inRange) : []
     const visiblePastvu = showPastvu ? pastvu.filter(inRange) : []
     const visibleLost = showLost ? lost.filter(inRange) : []
+    const visibleObjects = showObjects ? objects.filter(inRange) : []
     photoLayer.set(visiblePhotos)
     pastvuLayer.set(visiblePastvu)
     lostLayer.set(visibleLost)
+    objectLayer.set(visibleObjects)
     if (yearsEl) {
       yearsEl.textContent =
         state.from === state.to ? String(state.from) : `${state.from}–${state.to}`
@@ -365,6 +436,7 @@ async function setup(node: HTMLElement): Promise<void> {
       const shots = visiblePhotos.length + visiblePastvu.length
       const parts = [`${shots} снимков`]
       if (showLost) parts.push(`${visibleLost.length} утраченных зданий`)
+      if (showObjects) parts.push(`${visibleObjects.length} объектов без фото`)
       countEl.textContent = parts.join(", ")
     }
     say("")
@@ -393,6 +465,7 @@ async function setup(node: HTMLElement): Promise<void> {
   photosEl?.addEventListener("change", render)
   pastvuEl?.addEventListener("change", render)
   lostEl?.addEventListener("change", render)
+  objectsEl?.addEventListener("change", render)
   resetEl?.addEventListener("click", () => {
     fromEl.value = String(minYear)
     toEl.value = String(maxYear)

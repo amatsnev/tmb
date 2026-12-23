@@ -397,6 +397,9 @@ def cmd_gen(args) -> int:
     import tmb_buildings
     path = tmb_buildings.build_page()
     print("записано:", path.relative_to(st.ROOT))
+    path = tmb_buildings.build_map_page()
+    print("записано:", path.relative_to(st.ROOT))
+    tmb_buildings.build_map()
     return 0
 
 
@@ -409,8 +412,14 @@ def _render_photomap(cards) -> str:
         "фотографии. Слой «PastVu» показывает снимки открытого проекта "
         "[PastVu](https://pastvu.com/), которые лежат там (у нас — только ссылки).\n\n"
         f"Карточек-фотографий: **{len(photos)}**, из них с координатами: **{with_coords}**. "
+        "Если на одной точке несколько снимков, метка одна — в попапе список всех снимков "
+        "со ссылками на карточки снимков и на изображённые объекты (здания, храмы, "
+        "памятники, мосты и прочее).\n\n"
+        "Слой «объекты без фото» — здания, учреждения, сооружения и храмы с координатами, "
+        "у которых нет ни одного снимка: по клику открывается карточка объекта. Все объекты "
+        "города, с фото и без, — на [[Карта зданий|Карте зданий]].\n\n"
         "Добавить снимок: `tmb photo add` (свои сканы) или `tmb photo commons` (Викисклад); "
-        "что не хватает — `tmb photo check`.\n\n"
+        "что не хватает — `tmb photo check`. "
         "Списки: [[Фотографии по годам]], [[Фото — кандидаты]] (что есть рядом на PastVu)."
     )
 
@@ -583,9 +592,15 @@ def main(argv=None) -> int:
     if cmd == "okn-city":
         import tmb_okncity
         return tmb_okncity.main(argv[1:])
+    if cmd == "tambweb":
+        import tmb_tambweb
+        return tmb_tambweb.main(argv[1:])
     if cmd == "buildings":
         import tmb_buildings
         return tmb_buildings.main(argv[1:])
+    if cmd == "artefact":
+        import tmb_artefact
+        return tmb_artefact.main(argv[1:])
     if cmd == "photo":
         import tmb_photo
         return tmb_photo.main(argv[1:])
@@ -638,7 +653,9 @@ def main(argv=None) -> int:
     for name, help_text in (("related", "секция «Связанное» из frontmatter"),
                             ("pastvu", "ссылки на старые фото рядом (PastVu)"),
                             ("okn-city", "реестр ОКН города Тамбова: справки и фото"),
+                            ("tambweb", "Тамбовская энциклопедия (tambweb.ru): скан и сверка"),
                             ("buildings", "статистика по зданиям: фото, описание, ссылки"),
+                            ("artefact", "аудиогид выставки «Купеческий квартал» (Артефакт)"),
                             ("telegram", "фото из публичной ленты Telegram-канала"),
                             ("photo", "фотографии: карточки, импорт, карта"),
                             ("status", "сохранность зданий: отчёт об утрате и запись статуса"),

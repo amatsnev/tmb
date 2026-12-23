@@ -212,9 +212,16 @@ def spheres(card: st.Card) -> list[str]:
 
 
 def life_years(card: st.Card) -> list[int]:
-    """Годы из `даты_жизни`, иначе из `годы_в_должности` (для тех, у кого дат нет)."""
+    """Годы из `даты_жизни`, иначе из `годы_в_должности` (для тех, у кого дат нет).
+
+    `даты_жизни` с `?` вместо года рождения (`?-1781`) — это год смерти: век
+    рождения по нему не считаем, спускаемся к `годы_в_должности`.
+    """
     for key in ("даты_жизни", "годы_в_должности"):
-        years = [int(y) for y in re.findall(r"\b(1[5-9]\d{2}|20\d{2})\b", str(card.front.get(key) or ""))]
+        raw = str(card.front.get(key) or "")
+        if key == "даты_жизни" and raw.strip().startswith("?"):
+            continue
+        years = [int(y) for y in re.findall(r"\b(1[5-9]\d{2}|20\d{2})\b", raw)]
         if years:
             return years
     return []

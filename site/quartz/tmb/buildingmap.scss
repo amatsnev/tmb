@@ -1,0 +1,138 @@
+@use "../styles/variables.scss" as *;
+
+.tmb-bm {
+  margin: 0 0 1.5rem 0;
+}
+
+.tmb-bm-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.2rem;
+  align-items: center;
+  margin-bottom: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--darkgray);
+}
+
+.tmb-bm-label {
+  color: var(--gray);
+}
+
+// У Quartz общее правило input[type="checkbox"] { margin-inline-start: -1.4rem }
+// (для чек-листов в статье) — в нашей панели оно утаскивало бы переключатели
+// за левый край.
+.tmb-bm-panel input[type="radio"] {
+  margin: 0;
+  accent-color: var(--secondary);
+}
+
+.tmb-bm-panel label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tmb-bm-count {
+  color: var(--gray);
+  font-variant-numeric: tabular-nums;
+}
+
+.tmb-bm-canvas {
+  box-sizing: border-box;
+  width: 100%;
+  height: min(78vh, 760px);
+  border: 1px solid var(--lightgray);
+  border-radius: 6px;
+  background: var(--lightgray);
+  z-index: 1;
+}
+
+.tmb-bm-status {
+  font-size: 0.8rem;
+  color: var(--gray);
+  margin-top: 0.35rem;
+  min-height: 1.1rem;
+}
+
+.tmb-bm .leaflet-container {
+  font: inherit;
+  background: var(--lightgray);
+}
+
+.tmb-bm .leaflet-control-attribution {
+  font-size: 0.62rem;
+  background: rgba(255, 255, 255, 0.75);
+  color: #333;
+}
+
+/* Содержимое попапа: миниатюра, название, класс и дата, наличие фото */
+.tmb-bm-popup {
+  width: 220px;
+  font-size: 0.85rem;
+  line-height: 1.25;
+}
+
+.tmb-bm-popup img {
+  display: block;
+  width: 220px;
+  max-height: 160px;
+  object-fit: cover;
+  border-radius: 4px;
+  margin-bottom: 0.3rem;
+}
+
+.tmb-bm-popup-title {
+  font-weight: 600;
+  margin-bottom: 0.15rem;
+}
+
+.tmb-bm-popup-meta {
+  color: #555;
+  margin-bottom: 0.15rem;
+}
+
+.tmb-bm-popup-photo {
+  color: #555;
+  margin-top: 0.2rem;
+}
+
+/* Несколько объектов с одинаковыми координатами: один попап — список всех */
+.tmb-bm-popup-group {
+  width: 220px;
+  max-height: 55vh;
+  overflow-y: auto;
+  font-size: 0.85rem;
+  line-height: 1.25;
+}
+
+.tmb-bm-popup-group .tmb-bm-popup {
+  width: auto;
+}
+
+.tmb-bm-popup-group .tmb-bm-popup + .tmb-bm-popup {
+  border-top: 1px solid #ddd;
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+}
+
+.tmb-bm-popup a {
+  color: var(--secondary);
+}
+
+// Панель фильтра на телефоне: подписи с переключателями переносим строками.
+@media all and ($mobile) {
+  .tmb-bm-panel {
+    gap: 0.35rem 0.8rem;
+    font-size: 0.8rem;
+  }
+
+  .tmb-bm-count {
+    flex-basis: 100%;
+  }
+
+  .tmb-bm-canvas {
+    height: min(70vh, 560px);
+  }
+}

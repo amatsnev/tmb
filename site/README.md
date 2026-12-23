@@ -27,8 +27,15 @@ site/quartz/
     Infobox.tsx         инфобокс карточки из frontmatter (первый компонент)
     infobox.scss
     Map.tsx             мини-карта в правой колонке (Leaflet/Яндекс)
+    PageTitle.tsx       шапка сайта: штатный PageTitle + иконка слева от названия
+    HomeLogo.tsx        крупная иконка на главной (beforeBody, только slug index)
+    logo.scss           стили обеих иконок
     PhotoMap.tsx        «Фотокарта»: карта снимков с фильтром по годам (beforeBody)
-    map-loader.ts       загрузчики Яндекс JS API 2.1 и Leaflet, общие для обеих карт
+    BuildingMap.tsx     «Карта зданий»: объекты с фильтром с фото / без фото (beforeBody)
+    map-loader.ts       загрузчики Яндекс JS API 2.1 и Leaflet, общие для всех карт
+    map-links.ts        ссылки на карточки по contentIndex.json и экранирование —
+                        общие для «Фотокарты» и «Карты зданий»
+    build-guard.ts      перезагрузка устаревшей вкладки SPA по `<meta name="tmb-build">`
     map-config.ts       провайдер подложки и ключ Яндекс Карт
     plugins/
       references.ts     сноски-источники: клик ведёт на карточку источника (TmbReferences)
@@ -38,6 +45,25 @@ site/quartz/
 `tmb site sync` копирует `quartz.config.ts` и `quartz.layout.ts` в `/opt/quartz/`
 и целиком перекладывает `tmb/` в `/opt/quartz/quartz/tmb/` (манифест —
 `/opt/quartz/.tmb-sync.json`). Обновление Quartz = скачать заново → `tmb site sync`.
+
+### Иконка сайта (favicon)
+
+`site/static/icon.png` — 512×512 PNG с большой белой «Т» на синем `#284b63`
+(`secondary` из `quartz.config.ts`). `tmb site sync` кладёт её в
+`/opt/quartz/quartz/static/icon.png` (перекрывая дефолтный логотип Quartz).
+Дальше всё само: `Head.tsx` подключает `static/icon.png` как `<link rel="icon">`,
+а эмиттер `Favicon` ресайзит её в `favicon.ico` 48×48.
+
+Та же картинка видна и на самих страницах — двумя компонентами из `tmb/`:
+
+- `PageTitle.tsx` заменяет в `quartz.layout.ts` штатный `Component.PageTitle()`:
+  в левой колонке слева от названия сайта стоит иконка в `1em` (на телефоне
+  `.page-title` мельче, иконка сжимается вместе с ним). Правила штатного
+  `.page-title` перенесены в `logo.scss` — его CSS приходит вместе с компонентом,
+  а мы этот компонент заменили;
+- `HomeLogo.tsx` — крупная иконка над заголовком главной: 112×112, на узком
+  экране 80×80. Компонент стоит первым в `beforeBody` и рисуется только при
+  `slug === "index"`.
 
 ### Картинки карточек (TmbRelativeAssets)
 
@@ -86,13 +112,50 @@ site/quartz/
 (такая страница — `данные/служебное/Фотокарта.md`, её пишет `tmb gen`). Данные —
 `/static/tmb/photo-map.json` (`tmb photo map`, зовётся из `tmb gen`), ссылки на карточки
 клиент ищет в `/static/contentIndex.json` по заголовку — логику `slugify` Quartz в Python
-не повторяем. Слои: «наши фото» (карточки класса `фотография`, точки + попапы с миниатюрой)
-и «слой PastVu» (только ссылки на pastvu.com, включается чекбоксом). Фильтр — два ползунка
-годов; кластеризация — `ymaps.Clusterer`, у Leaflet её нет (лимит не нужен: точек немного).
+не повторяем. Слои (все — чекбоксами): «наши фото» (карточки класса `фотография`, точки +
+попапы с миниатюрой, ссылками на карточку снимка и на изображённые объекты), «слой PastVu»
+(только ссылки на pastvu.com), «утраченные здания» и «объекты без фото» — объекты из
+`building-map.json` с `photo: false` (здания, храмы, сооружения, учреждения и предприятия
+с координатами): по клику попап ведёт на карточку объекта. Фильтр — два ползунка годов;
+кластеризация — `ymaps.Clusterer` с `maxZoom: 19` (на большом зуме кластеры расходятся на
+метки), клик по кружку с числом приближает карту (`hasBalloon: false` — без общего балуна).
+Снимки с одинаковыми координатами (несколько фото в одной точке) рисуются одной меткой, в
+попапе — список всех снимков этой точки (`.tmb-pm-popup-group`, прокрутка). У Leaflet
+кластеризации нет, но группировка по точке общая. Если у объекта нет фото, навигация по
+карте — через слой «объекты без фото» и страницу [[Карта зданий]].
 
 `tmb site build` теперь сам зовёт `tmb site sync` после `tmb gen`: генерируемая статика
 (`site/static/tmb/photo-map.json`) иначе не попадала бы в `/opt/quartz` и в сборку.
 `photo-map.json` в `.gitignore` — он собирается заново.
+
+### Версия ассетов и устаревшая вкладка
+
+`tmb site deploy` (`_version_assets`) дописывает `?v=<хеш сборки>` к `index.css`,
+`prescript.js`, `postscript.js` во всех HTML и кладёт в `<head>`
+`<meta name="tmb-build" content="<хеш>">` (сами файлы в `site/public/` не меняются —
+мета появляется только в `/var/www/tmb`). Quartz-SPA не перезагружает `postscript.js`
+при переходах: в давно открытой вкладке после деплоя новая разметка страницы приходит
+из свежего HTML, а в памяти остаётся прежний JS — новые чекбоксы/фильтры на вид есть,
+но не работают. `build-guard.ts` (импортируется из `photomap.inline.ts` и
+`buildingmap.inline.ts`, то есть попадает в общий `postscript.js`) запоминает хеш при
+загрузке и на `nav` сверяет его с мета текущей страницы: не совпал — `location.reload()`,
+вкладка сама подтягивает свежий бандл.
+
+### «Карта зданий» (beforeBody)
+
+`BuildingMap()` рендерится только на страницах с `карта_зданий: true` во frontmatter
+(страница — `данные/служебное/Карта зданий.md`, её пишет `tmb gen`). Данные —
+`/static/tmb/building-map.json` (`tmb_buildings.build_map`, зовётся из `tmb gen`):
+объекты классов `здание`, `храм`, `сооружение`, `учреждение`, `предприятие` с полем
+`координаты`, признак `photo` (та же логика «есть фото», что в «Здания — статистике»:
+фотокарточка с файлом, поле `фото`, ссылки PastVu, картинка в теле), `thumb` (файл своей
+фотокарточки, иначе поле `фото` с Викисклада), `addr`, `date`, `status`, `shots`.
+Панель — три радиокнопки «все / с фото / без фото» и счётчик; маркеры кластеризуются
+`ymaps.Clusterer` (`maxZoom: 19`, клик по кружку приближает, `hasBalloon: false`), цвет —
+по классу, утраченные и повреждённые — серым. Объекты с одинаковыми координатами (два
+корпуса по одному адресу) — одна метка, в попапе список всех (`.tmb-bm-popup-group`).
+Leaflet — запасной провайдер (кружки вместо пинов). Ссылки на карточки — общий
+`map-links.ts` (`/static/contentIndex.json`), им же пользуется «Фотокарта».
 
 ### Как добавить фичу
 
@@ -132,7 +195,8 @@ http://192.168.155.21/         # LAN, Wi-Fi (wlp2s0)
 http://192.168.155.31:8090/    # тот же сайт с явным портом
 ```
 
-`baseUrl` — в `site/quartz/quartz.config.ts` (`192.168.155.31`). Quartz подставляет схему `https://` в `sitemap.xml` и `og:url`
+`baseUrl` — в `site/quartz/quartz.config.ts` (`192.168.155.31`); для внешнего адреса
+его перекрывает переменная `TMB_BASE_URL` (см. «Публикация на GitHub Pages»). Quartz подставляет схему `https://` в `sitemap.xml` и `og:url`
 жёстко, поэтому эти ссылки не совпадают с фактическим http-адресом — для локальной
 раздачи это не мешает, а при выходе наружу (frpc + настоящий домен с TLS) станет верно.
 
@@ -145,3 +209,48 @@ curl -s  http://192.168.155.31/ | grep -o '<title>[^<]*</title>' | head -1
 
 Наружу сайт выводится тем же способом, что и остальные сервисы на хосте (`frpc`), —
 это отдельное решение, по умолчанию сайт доступен только в локальной сети.
+
+## Публикация на GitHub Pages
+
+Сайт публикуется workflow `.github/workflows/pages.yml`: на каждый push в `master`
+(и по кнопке `workflow_dispatch`) GitHub Actions проверяет вики, собирает сайт и
+выкладывает `site/public/` на Pages.
+
+Адрес — `https://<владелец>.github.io/<репозиторий>/` (сейчас
+`https://amatsnev.github.io/tmb/`). Namespace-сайта у Pages нет: `tmb` — project site,
+поэтому всё лежит под префиксом `/tmb/`. Наши ссылки на ассеты и страницы относительные
+(`pathToRoot` + `document.baseURI`), так что префикс их не ломает.
+
+Порядок шагов на раннере:
+
+1. `check` — `tmb validate`, `tmb links`, `tmb dups --cutoff 0.95` (то же, что
+   `tools/pre-commit`) и `python3 -m unittest discover -s tests`;
+2. `build` — `tmb site init` (скачать Quartz в `$TMB_QUARTZ_DIR`, `npm install`, sync)
+   и `tmb site build --for-pages`;
+3. `deploy` — `actions/deploy-pages` кладёт артефакт `site/public/`.
+
+Переменные окружения, на которых это держится (в `tools/tmb_site.py`):
+
+| Переменная | Зачем |
+|---|---|
+| `TMB_QUARTZ_DIR` | где лежит Quartz: локально `/opt/quartz`, на раннере `$RUNNER_TEMP/quartz` (`/opt` там недоступен на запись) |
+| `TMB_QUARTZ_REF` | что скачивать при `tmb site init` — ref, тег или коммит; по умолчанию `refs/heads/v4` |
+| `TMB_BASE_URL` | `baseUrl` для сборки: `amatsnev.github.io/tmb`; `tmb site sync` подменяет его в разложенном `quartz.config.ts`, сам файл в репозитории остаётся с локальным адресом |
+
+Флаг `--for-pages` у `tmb site build`:
+
+- пишет `site/public/.nojekyll` — без него Jekyll не отдаёт пути, начинающиеся с `_`;
+- прогоняет `_version_assets(PUBLIC)`: `?v=<хеш>` у `index.css`/`prescript.js`/`postscript.js`
+  и `<meta name="tmb-build">` в каждой странице, чтобы давно открытая вкладка
+  подхватила новый бандл (то же, что делает `tmb site deploy` для nginx).
+
+Проверка после деплоя:
+
+```bash
+curl -sI https://amatsnev.github.io/tmb/ | head -1
+curl -s  https://amatsnev.github.io/tmb/ | grep -o '<title>[^<]*</title>' | head -1
+```
+
+Если апстрим Quartz в ветке `v4` что-то сломает в нашем слое (компоненты `tmb/`
+собираются против его типов), закрепите в `env` workflow конкретный коммит:
+`TMB_QUARTZ_REF: refs/tags/v4.x` или sha — и сборка перестанет зависеть от чужих правок.

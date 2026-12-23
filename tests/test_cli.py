@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -45,6 +46,38 @@ def tree_hashes(root: Path) -> dict[str, str]:
         if path.is_file():
             digests[str(path.relative_to(root))] = hashlib.sha256(path.read_bytes()).hexdigest()
     return digests
+
+
+class VersionAssetsTest(unittest.TestCase):
+    def test_adds_version_and_build_meta_once(self):
+        sys.path.insert(0, str(TOOLS))
+        import tmb_site
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dep = Path(tmp)
+            (dep / "index.css").write_text("body{}", encoding="utf-8")
+            (dep / "postscript.js").write_text("console.log(1)", encoding="utf-8")
+            page = dep / "a" / "b.html"
+            page.parent.mkdir(parents=True)
+            page.write_text(
+                '<!DOCTYPE html><html><head><title>x</title>'
+                '<script src="../postscript.js"></script>'
+                '<link rel="stylesheet" href="../index.css"/></head></html>',
+                encoding="utf-8",
+            )
+            patched = tmb_site._version_assets(dep)
+            self.assertEqual(patched, 1)
+            html = page.read_text(encoding="utf-8")
+            self.assertRegex(html, r'postscript\.js\?v=[0-9a-f]{8}')
+            self.assertRegex(html, r'index\.css\?v=[0-9a-f]{8}')
+            meta = re.search(r'<meta name="tmb-build" content="([0-9a-f]{8})">', html)
+            self.assertIsNotNone(meta, html)
+            self.assertIn(f"?v={meta.group(1)}", html)
+
+            tmb_site._version_assets(dep)
+            again = page.read_text(encoding="utf-8")
+            self.assertEqual(again.count('name="tmb-build"'), 1)
+            self.assertEqual(again.count("?v="), 2)
 
 
 class ReadOnlyCommandsTest(unittest.TestCase):

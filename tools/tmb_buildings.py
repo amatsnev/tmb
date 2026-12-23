@@ -8,10 +8,15 @@
          PastVu («Фотографии рядом»), без фото вовсе — и список тех, что без;
   описание — откуда текст: раздел «Реестр ОКН», «Из Википедии», шаблонный лид;
   ссылки и ключи — окн, категория охраны, координаты, Викиданные, Викисклад,
-         wikipedia, улицы, владельцы, автор, стиль, датировка, документ;
+         wikipedia, аудиогид («Артефакт»), улицы, владельцы, автор, стиль,
+         датировка, документ;
   охрана и статус — категория охраны и сохранность;
   источники — по сноскам (кто цитируется) и по полю `источник`;
   улицы — где зданий больше всего.
+
+  Ещё пишет данные и страницу «Карта зданий»: объекты с координатами (здание,
+  храм, сооружение, учреждение, предприятие) и признаком «есть фото» —
+  `site/static/tmb/building-map.json` для компонента BuildingMap.
 
   tmb buildings             — напечатать сводку
   tmb buildings --dry-run   — то же плюс что записала бы страница, не записывая
@@ -20,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import json
 import re
 import statistics
 import sys
@@ -31,7 +37,10 @@ import tmb_store as st  # noqa: E402
 
 AUTO_NOTE = "<!-- tmb:auto — собрано `tmb gen`, руками не править -->"
 PAGE = "Здания — статистика"
+MAP_PAGE = "Карта зданий"
 NAME_RE = re.compile(r"\[\[([^\]|#]+)")
+# Классы, которые считаем зданиями на карте «Карта зданий» (у всех есть координаты).
+BUILDING_KINDS = ("здание", "храм", "сооружение", "учреждение", "предприятие")
 
 # Расшифровка `категория_охраны` (так её подписывает поле `охрана_текстом`).
 CATEGORY_HINT = {
@@ -54,6 +63,7 @@ KEY_FIELDS = [
     ("wikidata", "Викиданные"),
     ("wikipedia", "статья Википедии"),
     ("commons", "категория Викисклада"),
+    ("аудиогид", "аудиогид («Артефакт»)"),
     ("фото", "фото в карточке (Викисклад)"),
     ("улицы", "улица (поле `улицы`)"),
     ("документ", "документ охраны"),
@@ -112,6 +122,27 @@ def _sources_from_footnotes(body: str) -> set[str]:
     return names
 
 
+def photo_state(card: st.Card, own: list[st.Card]) -> dict:
+    """Признаки снимков у карточки: свои фотографии, поле `фото`, PastVu, картинка в теле.
+
+    Одни и те же признаки идут и в статистику «Здания — статистика», и в фильтр
+    «с фото / без фото» на странице «Карта зданий».
+    """
+    front, body = card.front, card.body
+    has_card_file = any(p.front.get("файл") for p in own)
+    has_field = bool(front.get("фото"))
+    has_pastvu = "tmb:auto:pastvu" in body
+    has_inline = bool(st.IMAGE_LINE_RE.search(body))
+    return {
+        "own": own,
+        "card_file": has_card_file,
+        "field": has_field,
+        "pastvu": has_pastvu,
+        "inline": has_inline,
+        "any": has_card_file or has_field or has_pastvu or has_inline,
+    }
+
+
 def collect() -> dict:
     cards = st.iter_cards()
     index = st.build_index(cards)
@@ -136,11 +167,11 @@ def collect() -> dict:
     for card in buildings:
         front, body = card.front, card.body
         own = shots.get(card.title, [])
-        has_card_photo = any(p.front.get("файл") for p in own)
-        has_field_photo = bool(front.get("фото"))
-        has_pastvu = "tmb:auto:pastvu" in body
-        has_inline = bool(st.IMAGE_LINE_RE.search(body))
-        any_photo = has_card_photo or has_field_photo or has_pastvu or has_inline
+        state = photo_state(card, own)
+        has_card_photo = state["card_file"]
+        has_field_photo = state["field"]
+        has_pastvu = state["pastvu"]
+        any_photo = state["any"]
         counts["card_photo"] += bool(own)
         counts["card_photo_file"] += has_card_photo
         counts["field_photo"] += has_field_photo
@@ -292,17 +323,160 @@ def render(s: dict) -> list[str]:
     return out
 
 
+def _write_service(name: str, title: str, body: str, extra: dict | None = None) -> Path:
+    path = st.DATA / "служебное" / (name + ".md")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    front = {"type": "список", "aliases": [], "tags": ["служебное"]}
+    front.update(extra or {})
+    text = (st.dump_front(front) + "\n" + AUTO_NOTE + "\n\n# " + title + "\n\n"
+            + body.strip() + "\n")
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 def build_page(dry_run: bool = False) -> Path:
     """Служебная страница «Здания — статистика» в данные/служебное/."""
-    body = "\n".join(render(collect())).strip()
+    body = "\n".join(render(collect()))
     path = st.DATA / "служебное" / (PAGE + ".md")
     if dry_run:
         return path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    text = (st.dump_front({"type": "список", "aliases": [], "tags": ["служебное"]})
-            + "\n" + AUTO_NOTE + "\n\n# " + PAGE + "\n\n" + body + "\n")
-    path.write_text(text, encoding="utf-8")
-    return path
+    return _write_service(PAGE, PAGE, body)
+
+
+# --- карта зданий (building-map.json) и страница «Карта зданий» ------------
+
+def _coords(value) -> tuple[float, float] | None:
+    if isinstance(value, (list, tuple)) and len(value) == 2:
+        try:
+            return round(float(value[0]), 6), round(float(value[1]), 6)
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def _url_path(rel: str) -> str:
+    """Путь файла от `данные/` к URL сайта (та же нормализация, что у Quartz)."""
+    parts = []
+    for segment in rel.replace("\\", "/").split("/"):
+        parts.append(segment.replace(" ", "-").replace("&", "-and-")
+                     .replace("%", "-percent").replace("?", "").replace("#", ""))
+    return "/".join(parts)
+
+
+def _thumb_url(own: list[st.Card], front: dict) -> str | None:
+    """Миниатюра для попапа: файл своей фотокарточки, иначе поле `фото` (Викисклад)."""
+    for photo in own:
+        rel = str(photo.front.get("файл") or "").strip()
+        if rel:
+            return _url_path(f"фотографии/{rel}")
+    url = str(front.get("фото") or "").strip()
+    if not url.startswith(("http://", "https://")):
+        return None
+    # Special:FilePath у Викисклада отдаёт уменьшенную копию через ?width=
+    if "/Special:FilePath/" in url and "?" not in url:
+        url += "?width=320"
+    return url
+
+
+def map_entries(cards: list[st.Card] | None = None) -> tuple[list[dict], dict]:
+    """Объекты для карты зданий (`building-map.json`) и счётчики по ним."""
+    cards = list(cards) if cards is not None else st.iter_cards()
+    index = st.build_index(cards)
+    shots = photo_targets(cards, index)
+    entries: list[dict] = []
+    stats: dict[str, int] = collections.Counter()
+    for card in cards:
+        if card.type not in BUILDING_KINDS:
+            continue
+        stats["cards"] += 1
+        front = card.front
+        coords = _coords(front.get("координаты"))
+        if not coords:
+            continue
+        own = shots.get(card.title, [])
+        state = photo_state(card, own)
+        entry: dict = {
+            "id": card.id or "",
+            "title": card.title,
+            "kind": card.type,
+            "lat": coords[0],
+            "lon": coords[1],
+            "photo": bool(state["any"]),
+        }
+        for key, value in (
+            ("addr", str(front.get("адрес") or "").strip()),
+            ("date", str(front.get("год") or front.get("датировка_текстом") or "").strip()),
+            ("status", str(front.get("статус") or "").strip()),
+            ("thumb", _thumb_url(own, front)),
+        ):
+            if value:
+                entry[key] = value
+        if own:
+            entry["shots"] = len(own)
+        entries.append(entry)
+        stats["total"] += 1
+        stats["photo"] += bool(state["any"])
+        stats["no_photo"] += not state["any"]
+        stats[f"kind:{card.type}"] += 1
+        stats[f"kind_photo:{card.type}"] += bool(state["any"])
+    entries.sort(key=lambda e: e["title"])
+    stats["no_coords"] = stats["cards"] - stats["total"]
+    return entries, dict(stats)
+
+
+def build_map(dry_run: bool = False) -> int:
+    """`site/static/tmb/building-map.json`: объекты для страницы «Карта зданий»."""
+    entries, stats = map_entries()
+    payload = {
+        "center": [52.7167, 41.4528],
+        "zoom": 13,
+        "buildings": entries,
+        "generated": st.today(),
+    }
+    target = st.ROOT / "site" / "static" / "tmb" / "building-map.json"
+    if dry_run:
+        print(f"building-map.json: объектов {len(entries)} (не записано)")
+        return 0
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    print(f"building-map.json: объектов {len(entries)} (с фото {stats.get('photo', 0)}, "
+          f"без фото {stats.get('no_photo', 0)}) → {target.relative_to(st.ROOT)}")
+    return 0
+
+
+def _render_map_page(stats: dict) -> str:
+    kinds = ", ".join(
+        f"{kind} — {stats[f'kind:{kind}']} (с фото {stats.get(f'kind_photo:{kind}', 0)})"
+        for kind in BUILDING_KINDS if stats.get(f"kind:{kind}")
+    )
+    total = stats.get("total", 0)
+    photo = stats.get("photo", 0)
+    no_photo = stats.get("no_photo", 0)
+    return (
+        "Большая карта зданий Тамбова: точка — объект с координатами из карточки "
+        "(здание, храм, сооружение, учреждение, предприятие). Утраченные и повреждённые "
+        "показаны серым маркером.\n\n"
+        "Фильтр «Показывать» переключает: **все** → **с фото** → **без фото**. "
+        "«Есть фото» — снимок в карточке (фотокарточка с файлом, поле `фото` с Викисклада, "
+        "ссылки PastVu или картинка в теле) — те же признаки, что считает "
+        "[[Здания — статистика]].\n\n"
+        f"На карте: **{total}** объектов — с фото **{photo}**, без фото **{no_photo}**. "
+        f"По классам: {kinds}. Без координат — **{stats.get('no_coords', 0)}** карточек "
+        "этих классов.\n\n"
+        "Похожие страницы: [[Фотокарта]] — точки съёмки снимков; "
+        "[[Утраченные здания]] — что и когда исчезло. Данные карты — "
+        "`site/static/tmb/building-map.json`, их пересобирает `tmb gen`."
+    )
+
+
+def build_map_page(dry_run: bool = False) -> Path:
+    """Служебная страница «Карта зданий»: карту рисует компонент BuildingMap."""
+    _, stats = map_entries()
+    path = st.DATA / "служебное" / (MAP_PAGE + ".md")
+    if dry_run:
+        return path
+    return _write_service(MAP_PAGE, "Карта зданий Тамбова", _render_map_page(stats),
+                          {"карта_зданий": True})
 
 
 def report(s: dict) -> None:
@@ -333,6 +507,12 @@ def main(argv: list[str]) -> int:
     stats = collect()
     report(stats)
     path = build_page(args.dry_run)
+    if args.dry_run:
+        print(f"страница не записана: {path.relative_to(st.ROOT)}")
+    else:
+        print(f"страница: {path.relative_to(st.ROOT)}")
+    build_map(args.dry_run)
+    path = build_map_page(args.dry_run)
     if args.dry_run:
         print(f"страница не записана: {path.relative_to(st.ROOT)}")
     else:

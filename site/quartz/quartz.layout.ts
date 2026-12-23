@@ -3,6 +3,9 @@ import * as Component from "./quartz/components"
 import Infobox from "./quartz/tmb/Infobox"
 import Map from "./quartz/tmb/Map"
 import PhotoMap from "./quartz/tmb/PhotoMap"
+import BuildingMap from "./quartz/tmb/BuildingMap"
+import PageTitle from "./quartz/tmb/PageTitle"
+import HomeLogo from "./quartz/tmb/HomeLogo"
 
 // components shared across all pages
 export const sharedPageComponents: SharedLayout = {
@@ -20,6 +23,7 @@ export const sharedPageComponents: SharedLayout = {
 // components for pages that display a single page (e.g. a single note)
 export const defaultContentPageLayout: PageLayout = {
   beforeBody: [
+    HomeLogo(),
     Component.ConditionalRender({
       component: Component.Breadcrumbs(),
       condition: (page) => page.fileData.slug !== "index",
@@ -33,9 +37,10 @@ export const defaultContentPageLayout: PageLayout = {
     Component.MobileOnly(Infobox()),
     Component.MobileOnly(Map()),
     PhotoMap(),
+    BuildingMap(),
   ],
   left: [
-    Component.PageTitle(),
+    PageTitle(),
     Component.MobileOnly(Component.Spacer()),
     Component.Flex({
       components: [
@@ -60,9 +65,14 @@ export const defaultContentPageLayout: PageLayout = {
 
 // components for pages that display lists of pages  (e.g. tags or folders)
 export const defaultListPageLayout: PageLayout = {
-  beforeBody: [Component.Breadcrumbs(), Component.ArticleTitle(), Component.ContentMeta()],
+  beforeBody: [
+    HomeLogo(),
+    Component.Breadcrumbs(),
+    Component.ArticleTitle(),
+    Component.ContentMeta(),
+  ],
   left: [
-    Component.PageTitle(),
+    PageTitle(),
     Component.MobileOnly(Component.Spacer()),
     Component.Flex({
       components: [

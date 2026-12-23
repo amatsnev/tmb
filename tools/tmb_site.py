@@ -6,12 +6,21 @@ Quartz живёт отдельно (`/opt/quartz`), чтобы не тащить
 
   tmb site init    — скачать Quartz (если нет), поставить зависимости, поправить конфиг
   tmb site build   — пересобрать служебное и собрать статику в site/public/
+  tmb site build --for-pages — то же + пометить версию ассетов и .nojekyll (для GitHub Pages)
   tmb site deploy  — выложить site/public/ в /var/www/tmb (nginx)
+
+Переменные окружения (нужны для сборки в CI, где /opt недоступен на запись):
+
+  TMB_QUARTZ_DIR — куда класть/откуда брать Quartz (по умолчанию /opt/quartz)
+  TMB_QUARTZ_REF — что скачивать при `init`: ref/тег/коммит Quartz (по умолчанию refs/heads/v4)
+  TMB_BASE_URL   — адрес сайта для quartz.config.ts (`amatsnev.github.io/tmb`), перекрывает
+                   прописанный в репозитории при `sync` (локально остаётся 192.168.155.31)
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -25,12 +34,26 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import tmb_store as st  # noqa: E402
 
-QUARTZ_DIR = Path("/opt/quartz")
+QUARTZ_DIR = Path(os.environ.get("TMB_QUARTZ_DIR", "/opt/quartz"))
 PUBLIC = st.ROOT / "site" / "public"
 DEPLOY_DIR = Path("/var/www/tmb")
-QUARTZ_TARBALL = "https://codeload.github.com/jackyzha0/quartz/tar.gz/refs/heads/v4"
+QUARTZ_REF = os.environ.get("TMB_QUARTZ_REF", "refs/heads/v4")
+QUARTZ_TARBALL = f"https://codeload.github.com/jackyzha0/quartz/tar.gz/{QUARTZ_REF}"
 
 DEPLOY_PORT = 8090
+
+BASE_URL_RE = re.compile(r'(baseUrl:\s*")[^"]*(")')
+
+
+def _set_base_url(path: Path, base_url: str) -> None:
+    """Подменить baseUrl в разложенном quartz.config.ts (наш в репозитории не трогаем)."""
+    text = path.read_text(encoding="utf-8")
+    new, n = BASE_URL_RE.subn(lambda m: m.group(1) + base_url + m.group(2), text, count=1)
+    if not n:
+        print("  baseUrl: в quartz.config.ts не найден — оставлен как есть")
+        return
+    path.write_text(new, encoding="utf-8")
+    print(f"  baseUrl: {base_url}")
 
 
 def run(cmd: list[str], cwd: Path | None = None, check: bool = True) -> int:
@@ -122,6 +145,11 @@ def cmd_sync(args=None) -> int:
     shutil.copy2(QUARTZ_SRC / "quartz.config.ts", QUARTZ_DIR / "quartz.config.ts")
     shutil.copy2(QUARTZ_SRC / "quartz.layout.ts", QUARTZ_DIR / "quartz.layout.ts")
     copied = ["quartz.config.ts", "quartz.layout.ts"]
+    # Адрес сайта: в репозитории он локальный (192.168.155.31), в CI подменяется
+    # на github.io/<репозиторий> — от baseUrl зависят sitemap, og:url и 404.
+    base_url = os.environ.get("TMB_BASE_URL", "")
+    if base_url:
+        _set_base_url(QUARTZ_DIR / "quartz.config.ts", base_url)
     our_tmb = QUARTZ_SRC / "tmb"
     dst_tmb = QUARTZ_DIR / "quartz" / "tmb"
     if our_tmb.exists():
@@ -172,6 +200,11 @@ def cmd_build(args) -> int:
         return code
     pages = len(list(PUBLIC.rglob("*.html")))
     print(f"готово: {pages} HTML-страниц в {PUBLIC.relative_to(st.ROOT)}")
+    if getattr(args, "for_pages", False):
+        # GitHub Pages: .nojekyll — иначе Jekyll не отдаёт пути, начинающиеся с «_»;
+        # версия ассетов — чтобы давно открытая вкладка подхватила новый бандл.
+        (PUBLIC / ".nojekyll").write_text("", encoding="utf-8")
+        print(f"версия ассетов: {_version_assets(PUBLIC)}")
     return 0
 
 
@@ -213,14 +246,19 @@ NGINX_CONF = """server {{
 
 
 ASSET_VER_RE = re.compile(r'(href|src)="([^"]*?)(index\.css|prescript\.js|postscript\.js)"')
+BUILD_META_RE = re.compile(r'<meta name="tmb-build" content="[^"]*"\s*/?>')
 
 
 def _version_assets(dep: Path) -> int:
-    """Дописать ?v=<хеш сборки> к index.css и скриптам Quartz во всех HTML.
+    """Дописать ?v=<хеш сборки> к index.css и скриптам Quartz и мету сборки.
 
     У этих файлов нет хеша в имени, а браузеры держат их в кеше — после пересборки
     могла оставаться старая версия стилей/скриптов. Хеш меняется при любой правке
-    ассетов, поэтому новая сборка сама «пробивает» кеш. Возвращает число страниц.
+    ассетов, поэтому новая сборка сама «пробивает» кеш. Туда же в <head> кладётся
+    `<meta name="tmb-build" content="…">`: открытая вкладка Quartz-SPA держит
+    старый postscript.js при переходах, и наш `build-guard.ts` по этой мете
+    перезагружает её, когда хеш не совпал со скриптом в памяти.
+    Возвращает число страниц.
     """
     import hashlib
 
@@ -236,6 +274,11 @@ def _version_assets(dep: Path) -> int:
     for html in dep.rglob("*.html"):
         text = html.read_text(encoding="utf-8")
         new = ASSET_VER_RE.sub(lambda m: f'{m.group(1)}="{m.group(2)}{m.group(3)}?v={build_id}"', text)
+        meta = f'<meta name="tmb-build" content="{build_id}">'
+        if BUILD_META_RE.search(new):
+            new = BUILD_META_RE.sub(meta, new, count=1)
+        elif "<head>" in new:
+            new = new.replace("<head>", "<head>" + meta, 1)
         if new != text:
             html.write_text(new, encoding="utf-8")
             patched += 1
@@ -248,10 +291,22 @@ def cmd_deploy(args) -> int:
         print("нет site/public/index.html — сначала `tmb site build`")
         return 1
     DEPLOY_DIR.parent.mkdir(parents=True, exist_ok=True)
+    # Атомарно: сначала полная копия и версионирование в соседнем каталоге,
+    # и только потом подмена. Иначе сбой копирования (или параллельная сборка,
+    # чистка site/public) оставлял бы живой сайт удалённым.
+    staging = DEPLOY_DIR.with_name(DEPLOY_DIR.name + ".new")
+    if staging.exists():
+        shutil.rmtree(staging)
+    shutil.copytree(PUBLIC, staging)
+    _version_assets(staging)
+    old = DEPLOY_DIR.with_name(DEPLOY_DIR.name + ".old")
+    if old.exists():
+        shutil.rmtree(old)
     if DEPLOY_DIR.exists():
-        shutil.rmtree(DEPLOY_DIR)
-    shutil.copytree(PUBLIC, DEPLOY_DIR)
-    _version_assets(DEPLOY_DIR)
+        DEPLOY_DIR.rename(old)
+    staging.rename(DEPLOY_DIR)
+    if old.exists():
+        shutil.rmtree(old)
     conf_dir = Path("/etc/nginx/conf.d")
     conf_dir.mkdir(parents=True, exist_ok=True)
     conf = conf_dir / "tmb.conf"
@@ -270,7 +325,10 @@ def cli(rest: list[str]) -> int:
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("init").set_defaults(func=cmd_init)
     sub.add_parser("sync").set_defaults(func=cmd_sync)
-    sub.add_parser("build").set_defaults(func=cmd_build)
+    p_build = sub.add_parser("build")
+    p_build.add_argument("--for-pages", action="store_true",
+                         help="добавить .nojekyll и версию ассетов — сборка для GitHub Pages")
+    p_build.set_defaults(func=cmd_build)
     sub.add_parser("deploy").set_defaults(func=cmd_deploy)
     args = parser.parse_args(rest)
     return args.func(args)

@@ -1,0 +1,41 @@
+// Иконка сайта (site/static/icon.png) в двух местах: слева от названия в шапке
+// и крупно на главной. Обе ссылаются на один файл, поэтому стили общие.
+
+// Исходные правила штатного PageTitle — они приходят вместе с компонентом,
+// который мы заменили своим, так что переносим их сюда.
+.page-title {
+  font-size: 1.75rem;
+  margin: 0;
+  font-family: var(--titleFont);
+}
+
+.page-title .tmb-logo-link {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+// Размер в em: на телефоне .page-title уменьшается до 1.2rem, иконка — вместе с ним.
+.page-title .tmb-logo {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  margin-top: 0.1em;
+  border-radius: 0.22em;
+}
+
+.tmb-logo-hero {
+  display: block;
+  width: 112px;
+  height: 112px;
+  border-radius: 20px;
+  margin: 0 0 1rem;
+}
+
+@media all and (max-width: 800px) {
+  .tmb-logo-hero {
+    width: 80px;
+    height: 80px;
+    border-radius: 14px;
+  }
+}

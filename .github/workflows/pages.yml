@@ -1,0 +1,99 @@
+# Сборка сайта вики и публикация на GitHub Pages.
+#
+# Quartz 4 не лежит в репозитории: раннер скачивает его заново (`tmb site init`),
+# раскладывает наш слой `site/quartz/` (`tmb site sync`), собирает дерево `данные/`
+# в `site/public/` (`tmb site build --for-pages`) и отдаёт каталог Pages как есть.
+# Адрес сайта — https://<владелец>.github.io/<репозиторий>/, он же уходит в
+# `TMB_BASE_URL` (перекрывает локальный 192.168.155.31 в quartz.config.ts).
+name: Сайт (GitHub Pages)
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Публикация идёт по очереди: начатый деплой не отменяем, следующий ждёт.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  PYTHON_VERSION: "3.13"
+  NODE_VERSION: "22"
+  # Куда `tmb site init` положит Quartz (на раннере /opt недоступен на запись).
+  TMB_QUARTZ_DIR: ${{ runner.temp }}/quartz
+  # Ветка (или коммит) Quartz: закрепите здесь sha, если апстрим v4 сломает сборку.
+  TMB_QUARTZ_REF: refs/heads/v4
+  TMB_BASE_URL: ${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+
+jobs:
+  check:
+    name: Проверки вики
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Зависимости Python (нужен только PyYAML)
+        run: pip install pyyaml
+
+      # То же, что делает tools/pre-commit перед коммитом.
+      - name: validate / links / dups
+        run: |
+          python3 tools/tmb.py validate
+          python3 tools/tmb.py links --show 10 >/dev/null || python3 tools/tmb.py links --show 10
+          python3 tools/tmb.py dups --cutoff 0.95
+
+      - name: Тесты (unittest)
+        run: python3 -m unittest discover -s tests
+
+  build:
+    name: Сборка сайта
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Зависимости Python (нужен только PyYAML)
+        run: pip install pyyaml
+
+      - name: Скачать Quartz, npm install, sync
+        run: python3 tools/tmb.py site init
+
+      # tmb gen (служебные страницы, карты, счётчики) + quartz build + .nojekyll
+      # и версия ассетов (?v=хеш и <meta name="tmb-build">).
+      - name: Сборка
+        run: python3 tools/tmb.py site build --for-pages
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/public
+
+  deploy:
+    name: Публикация на Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

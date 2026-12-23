@@ -21,6 +21,13 @@
   gap: 0.5rem;
 }
 
+// Чекбоксов слоёв четыре — на узком экране им нужен перенос, иначе последний
+// («объекты без фото») уезжает за правый край и распирает страницу.
+.tmb-pm-layers {
+  flex-wrap: wrap;
+  row-gap: 0.3rem;
+}
+
 .tmb-pm-years {
   min-width: 5.5rem;
   font-variant-numeric: tabular-nums;
@@ -132,6 +139,30 @@
   margin-top: 0.25rem;
 }
 
+/* Несколько снимков в одной точке: один попап — список всех снимков */
+.tmb-pm-popup-group {
+  width: 220px;
+  max-height: 55vh;
+  overflow-y: auto;
+  font-size: 0.85rem;
+  line-height: 1.25;
+}
+
+.tmb-pm-popup-group .tmb-pm-popup {
+  width: auto;
+}
+
+.tmb-pm-popup-group .tmb-pm-popup + .tmb-pm-popup {
+  border-top: 1px solid #ddd;
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+}
+
+.tmb-pm-popup-obj {
+  color: #6b5a2a;
+  margin-top: 0.2rem;
+}
+
 // Панель фильтров на телефоне: два ползунка по 8rem + подпись и счётчик давали
 // 452 px при 362 доступных и растягивали страницу по ширине.
 @media all and ($mobile) {
@@ -144,6 +175,15 @@
   .tmb-pm-layers {
     width: 100%;
     gap: 0.4rem;
+  }
+
+  .tmb-pm-layers {
+    flex-wrap: wrap;
+    gap: 0.3rem 0.5rem;
+  }
+
+  .tmb-pm-count {
+    flex-basis: 100%;
   }
 
   .tmb-pm-filter {

@@ -7,3 +7,4 @@ site/.quartz-cache/
 node_modules/
 .venv/
 site/static/tmb/photo-map.json
+site/static/tmb/building-map.json
