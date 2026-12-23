@@ -3,7 +3,7 @@ import { pathToRoot } from "../util/path"
 import { classNames } from "../util/lang"
 import style from "./map.scss"
 import script from "./map.inline"
-import { MAP_PROVIDER } from "./map-config"
+import { CITY_MAP_SLUG, CITY_MAP_ZOOM, MAP_PROVIDER } from "./map-config"
 
 type Fm = Record<string, unknown>
 
@@ -17,7 +17,12 @@ const Map: QuartzComponent = (props: QuartzComponentProps) => {
   const lat = Number(coord[0])
   const lon = Number(coord[1])
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null
-  const assets = pathToRoot(fileData.slug!) + "/static/tmb/leaflet/"
+  const root = pathToRoot(fileData.slug!)
+  const assets = root + "/static/tmb/leaflet/"
+  // Обратная дорога на общую карту: открывается на этом объекте (зум квартала),
+  // дальше — соседние дома и шаг по улице по кликам в попапах (citymap.inline.ts).
+  const cityMapHref =
+    `${root}/${CITY_MAP_SLUG}?lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}&z=${CITY_MAP_ZOOM}`
   const title = String(fm.title ?? "")
   // Утраченное или повреждённое здание на мини-карте — серым маркером.
   const status = typeof fm["статус"] === "string" ? fm["статус"] : ""
@@ -44,6 +49,9 @@ const Map: QuartzComponent = (props: QuartzComponentProps) => {
     >
       <div class="tmb-map-canvas"></div>
       <div class="tmb-map-actions">
+        <a class="tmb-map-link city" href={cityMapHref}>
+          На карте города
+        </a>
         <a class="tmb-map-link external" target="_blank" rel="noopener" href={externalHref}>
           {externalLabel}
         </a>

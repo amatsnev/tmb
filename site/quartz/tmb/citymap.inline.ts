@@ -401,6 +401,8 @@ function leafletLayer(L: any, map: any, kind: LayerKind): Layer {
 type Built = {
   layers: Record<LayerKind, Layer>
   view: () => { center: [number, number]; zoom: number }
+  // Подписка на смену вида (перетаскивание, зум) — чтобы записать его в адрес.
+  watchView: (cb: () => void) => void
   destroy: () => void
 }
 
@@ -408,6 +410,28 @@ type Built = {
 // от схемы Яндекса и стандартных тайлов openstreetmap.org.
 const OSM_TILES = "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
 const OSM_ATTRIBUTION = "© OpenStreetMap contributors © CARTO"
+
+// Вид карты в адресе страницы: «Карта Тамбова?lat=..&lon=..&z=..». Так на карту
+// приходят с карточки объекта (ссылка на мини-карте) — карта открывается на нём,
+// а не на всём городе, и с зумом квартала: соседние дома видны и кликабельны.
+const VIEW_ZOOM = 17
+
+function viewFromAddress(): { center: [number, number]; zoom: number } | null {
+  const params = new URLSearchParams(window.location.search)
+  const rawLat = params.get("lat")
+  const rawLon = params.get("lon")
+  if (rawLat == null || rawLon == null) return null
+  const lat = Number(rawLat)
+  const lon = Number(rawLon)
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null
+  const rawZoom = Number(params.get("z"))
+  const zoom =
+    params.get("z") != null && Number.isFinite(rawZoom)
+      ? Math.min(21, Math.max(3, Math.round(rawZoom)))
+      : VIEW_ZOOM
+  return { center: [lat, lon], zoom }
+}
 
 async function buildMap(
   canvas: HTMLElement,
@@ -436,6 +460,8 @@ async function buildMap(
         const c = map.getCenter() as number[]
         return { center: [c[0], c[1]] as [number, number], zoom: map.getZoom() }
       },
+      // actionend — конец перетаскивания или зума
+      watchView: (cb: () => void) => map.events.add("actionend", cb),
       destroy: () => map.destroy(),
     }
   }
@@ -457,6 +483,7 @@ async function buildMap(
       const c = map.getCenter()
       return { center: [c.lat, c.lng] as [number, number], zoom: map.getZoom() }
     },
+    watchView: (cb: () => void) => map.on("moveend zoomend", cb),
     destroy: () => map.remove(),
   }
 }
@@ -511,12 +538,33 @@ async function setup(node: HTMLElement): Promise<void> {
   fromEl.value = String(minYear)
   toEl.value = String(maxYear)
 
-  const center: [number, number] = photo.center || [52.7167, 41.4528]
-  const zoom = photo.zoom || 13
+  const fromAddress = viewFromAddress()
+  const center: [number, number] = fromAddress?.center || photo.center || [52.7167, 41.4528]
+  const zoom = fromAddress ? fromAddress.zoom : photo.zoom || 13
 
   let built: Built | null = null
   let currentCanvas: HTMLElement = canvas
   const canvasClass = canvas.className
+
+  // Вид карты пишем в адрес (replaceState, без записи в историю): вернувшись
+  // на карту с карточки или кнопкой «назад», застаёшь её там же, где оставил,
+  // и можно идти по улице дальше. Адрес страницы сверяем перед записью — таймер
+  // мог сработать уже после SPA-перехода на другую страницу.
+  const pagePath = window.location.pathname
+  let urlTimer: number | undefined
+  const writeViewToAddress = () => {
+    if (!built || window.location.pathname !== pagePath) return
+    const view = built.view()
+    const url = new URL(window.location.href)
+    url.searchParams.set("lat", view.center[0].toFixed(6))
+    url.searchParams.set("lon", view.center[1].toFixed(6))
+    url.searchParams.set("z", String(view.zoom))
+    window.history.replaceState(window.history.state, "", url)
+  }
+  const writeViewSoon = () => {
+    window.clearTimeout(urlTimer)
+    urlTimer = window.setTimeout(writeViewToAddress, 400)
+  }
 
   // Пересоздание карты на другой подложке: старую уничтожаем, контейнер меняем
   // на свежий (Яндекс и Leaflet оставляют на нём свои классы и DOM), новую
@@ -535,11 +583,13 @@ async function setup(node: HTMLElement): Promise<void> {
     currentCanvas.replaceWith(fresh)
     currentCanvas = fresh
     built = await buildMap(fresh, next, view.center, view.zoom, assets)
+    built.watchView(writeViewSoon)
   }
 
   await mount(provider, { center, zoom })
 
   ;(window as any).addCleanup?.(() => {
+    window.clearTimeout(urlTimer)
     if (!built) return
     try {
       built.destroy()
