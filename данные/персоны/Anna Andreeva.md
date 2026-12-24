@@ -2,7 +2,7 @@
 type: персона
 id: P-0254
 created: "2026-12-21"
-updated: "2026-12-22"
+updated: "2026-12-24"
 wikidata: Q56253578
 tags:
   - персона
