@@ -2,7 +2,7 @@
 type: здание
 id: B-0430
 created: "2026-12-21"
-updated: "2026-12-23"
+updated: "2026-12-24"
 wikidata: Q106663814
 адрес: Советская улица, 110
 датировка_текстом: сер.-кон. XIX в.
@@ -18,6 +18,7 @@ tags:
   - здание
   - ОКН
   - здание/Советская
+  - аудиогид/мобильный-гид
 улицы:
   - "[[Советская улица]]"
 описание: architectural landmark in Tambov, Russia
@@ -27,6 +28,8 @@ tags:
 автор_фото: DNikon
 дата_съёмки: "2016-04-17"
 источник_фото: "[[Викисклад]]"
+аудиогид:
+  - "https://city.tambov.gov.ru/fileadmin/user_upload/org/kk/mobilniy_gid/GID_28_Sovetskaja_110.WAV"
 ---
 
 ![Здание Реального училища имени императора Александра II](https://commons.wikimedia.org/wiki/Special:FilePath/%D0%A2%D0%B0%D0%BC%D0%B1%D0%BE%D0%B2._%D0%97%D0%B4%D0%B0%D0%BD%D0%B8%D0%B5%20%D0%A0%D0%B5%D0%B0%D0%BB%D1%8C%D0%BD%D0%BE%D0%B3%D0%BE%20%D1%83%D1%87%D0%B8%D0%BB%D0%B8%D1%89%D0%B0%20%D0%B8%D0%BC%D0%B5%D0%BD%D0%B8%20%D0%B8%D0%BC%D0%BF%D0%B5%D1%80%D0%B0%D1%82%D0%BE%D1%80%D0%B0%20%D0%90%D0%BB%D0%B5%D0%BA%D1%81%D0%B0%D0%BD%D0%B4%D1%80%D0%B0%20II.jpg)

@@ -384,6 +384,8 @@ def cmd_gen(args) -> int:
         print("записано:", path.relative_to(st.ROOT))
     import tmb_collect
     tmb_collect.build_all()
+    import tmb_audioguides
+    tmb_audioguides.run()
     import tmb_related
     tmb_related.run()
     import tmb_photo
@@ -578,6 +580,12 @@ def main(argv=None) -> int:
     if cmd == "artefact":
         import tmb_artefact
         return tmb_artefact.main(argv[1:])
+    if cmd == "mobgid":
+        import tmb_mobgid
+        return tmb_mobgid.main(argv[1:])
+    if cmd == "audioguides":
+        import tmb_audioguides
+        return tmb_audioguides.main(argv[1:])
     if cmd == "photo":
         import tmb_photo
         return tmb_photo.main(argv[1:])
@@ -633,6 +641,8 @@ def main(argv=None) -> int:
                             ("tambweb", "Тамбовская энциклопедия (tambweb.ru): скан и сверка"),
                             ("buildings", "статистика по зданиям: фото, описание, ссылки"),
                             ("artefact", "аудиогид выставки «Купеческий квартал» (Артефакт)"),
+                            ("mobgid", "аудиогид «Мобильный гид» администрации города (WAV)"),
+                            ("audioguides", "аудиогиды: теги источников и сводная таблица"),
                             ("telegram", "фото из публичной ленты Telegram-канала"),
                             ("photo", "фотографии: карточки, импорт, карта"),
                             ("status", "сохранность зданий: отчёт об утрате и запись статуса"),

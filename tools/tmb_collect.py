@@ -199,6 +199,8 @@ def build_all(dry_run: bool = False) -> int:
     chrono = build_chronology(dry_run)
     import tmb_persons
     tmb_persons.build_all(dry_run)
+    import tmb_audioguides
+    tmb_audioguides.build_list(dry_run)
     if not dry_run:
         print(f"сборники: Правители губернии ({rulers}), Епископы ({bishops}), "
               f"Хронология ({chrono}), персоны по векам и сферам → данные/списки/")

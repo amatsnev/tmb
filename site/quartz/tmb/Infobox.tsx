@@ -115,7 +115,7 @@ const HIDDEN = new Set([
 
 const ORDER: Record<string, string[]> = {
   "здание": ["адрес", "год", "датировка_текстом", "автор_проекта", "автор_текстом", "стиль", "статус", "окн", "категория_охраны", "улицы", "координаты", "wikidata", "wikipedia", "commons", "аудиогид", "лицензия", "автор_фото", "дата_съёмки"],
-  "храм": ["адрес", "год", "датировка_текстом", "автор_проекта", "автор_текстом", "стиль", "конфессия", "статус", "окн", "категория_охраны", "улицы", "координаты", "wikidata", "wikipedia", "commons", "лицензия", "автор_фото", "дата_съёмки"],
+  "храм": ["адрес", "год", "датировка_текстом", "автор_проекта", "автор_текстом", "стиль", "конфессия", "статус", "окн", "категория_охраны", "улицы", "координаты", "wikidata", "wikipedia", "commons", "аудиогид", "лицензия", "автор_фото", "дата_съёмки"],
   "сооружение": ["вид", "адрес", "год", "датировка_текстом", "автор_проекта", "автор_текстом", "посвящён", "статус", "окн", "категория_охраны", "улицы", "координаты", "wikidata", "wikipedia", "commons", "лицензия", "автор_фото", "дата_съёмки"],
   "некрополь": ["вид", "адрес", "статус", "окн", "категория_охраны", "улицы", "координаты", "похороненные", "wikidata", "wikipedia", "commons"],
   "персона": ["даты_жизни", "деятельность", "должность", "годы_в_должности", "жил_в", "похоронен_на", "погребение_текстом", "wikidata", "wikipedia"],
@@ -142,6 +142,24 @@ function hasValue(v: unknown): boolean {
   if (typeof v === "number" || typeof v === "boolean") return true
   if (Array.isArray(v)) return v.length > 0
   return true
+}
+
+// Подпись ссылки поля `аудиогид`: слаг экспоната «Артефакта» или код «Мобильного гида».
+function audioguideLabel(url: string): string {
+  let host = ""
+  try {
+    host = new URL(url).hostname.toLowerCase()
+  } catch {
+    return url.replace(/^https?:\/\//, "")
+  }
+  if (host === "ar.culture.ru" || host.endsWith(".ar.culture.ru")) {
+    return url.replace(/^https?:\/\/(www\.)?ar\.culture\.ru\/ru\/subject\//, "")
+  }
+  if (host === "city.tambov.gov.ru" || host.endsWith(".city.tambov.gov.ru")) {
+    const code = /GID_(\d+)/i.exec(url)
+    return code ? `Мобильный гид, код ${code[1]}` : "Мобильный гид (.WAV)"
+  }
+  return url.replace(/^https?:\/\//, "")
 }
 
 function renderInline(text: string, slug: string, lookup: Map<string, string>): any[] {
@@ -244,7 +262,9 @@ function renderField(
       </a>
     )
   }
-  // `аудиогид` — список ссылок на страницы экспонатов «Артефакта» (одна или несколько).
+  // `аудиогид` — ссылки на экспонаты «Артефакта» (подпись — слаг экспоната) и на
+  // файлы .WAV «Мобильного гида» администрации города (подпись — «Мобильный гид,
+  // код N», код — из имени файла и с таблички на здании).
   if (key === "аудиогид") {
     const urls = (Array.isArray(value) ? value : [value]).map(String).filter((u) => /^https?:\/\//.test(u))
     return (
@@ -253,7 +273,7 @@ function renderField(
           <span key={i}>
             {i > 0 ? " · " : null}
             <a class="external" href={u} target="_blank" rel="noopener">
-              {u.replace(/^https?:\/\//, "").replace(/^ar\.culture\.ru\/ru\/subject\//, "")}
+              {audioguideLabel(u)}
             </a>
           </span>
         ))}
