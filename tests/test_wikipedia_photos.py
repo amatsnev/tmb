@@ -19,6 +19,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tools"))
 
 import tmb_import as im  # noqa: E402
+import tmb_photo as ph  # noqa: E402
 
 
 class FreeImageTest(unittest.TestCase):
@@ -33,6 +34,20 @@ class FreeImageTest(unittest.TestCase):
     def test_empty_props(self):
         self.assertEqual(im.wiki_free_image({}), "")
         self.assertEqual(im.wiki_free_image({"page_image_free": "  "}), "")
+
+    def test_page_image_goes_to_license_check(self):
+        props = {"page_image": "Памятник_С._Н._Сергееву-Ценскому.jpg"}
+        self.assertEqual(im.wiki_page_image(props), "Памятник С. Н. Сергееву-Ценскому.jpg")
+        self.assertEqual(im.wiki_free_image(props), "")
+
+    def test_local_file_licenses(self):
+        """`page_image` — ещё не приговор: свободный локальный файл ru.wikipedia берём."""
+        for license_name in ("CC BY-SA 3.0", "Общественное достояние", "Public domain"):
+            with self.subTest(license=license_name):
+                self.assertIsNotNone(ph.FREE_LICENSE_RE.match(license_name))
+        for license_name in ("Добросовестное использование", "Fair use"):
+            with self.subTest(license=license_name):
+                self.assertIsNone(ph.FREE_LICENSE_RE.match(license_name))
 
 
 class NothingToDoTest(unittest.TestCase):

@@ -54,8 +54,10 @@ CACHE = st.RAW / "импорт"
 
 # Свободные лицензии, файлы с которыми можно хранить у себя. NC/ND — не свободные:
 # «CC BY-NC 2.0» не подходит, «CC BY-SA 4.0» и «Public domain» — подходят.
+# «Общественное достояние» — так ту же PD подписывает Русская Википедия.
 FREE_LICENSE_RE = re.compile(
-    r"^(?:public domain|pd(?:-[a-z0-9]+)*|cc0|cc[ -]by(?:-sa)?(?:[ -]\d(?:\.\d)?)?)$", re.I
+    r"^(?:public domain|общественное достояние|pd(?:-[a-z0-9]+)*|cc0|"
+    r"cc[ -]by(?:-sa)?(?:[ -]\d(?:\.\d)?)?)$", re.I
 )
 COMMONS_CATEGORIES = [
     "Category:History of Tambov",

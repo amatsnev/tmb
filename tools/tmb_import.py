@@ -21,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import tmb_photo as ph  # noqa: E402
 import tmb_store as st  # noqa: E402
 
 UA = {"User-Agent": "tmb-wiki/0.1 (Tambov history wiki; python-urllib)"}
@@ -587,19 +588,26 @@ def import_wikipedia_lead(args) -> int:
 def wiki_free_image(props: dict) -> str:
     """Имя файла свободного фото статьи из `pageprops` (`page_image_free`), иначе «».
 
-    `page_image` без `page_image_free` — файл несвободный (добросовестное
-    использование), по SCHEMA «нет лицензии — нет файла» его не берём.
+    `page_image_free` Википедия ставит только файлам Викисклада; свободный файл,
+    загруженный прямо в ru.wikipedia (CC BY-SA, общественное достояние), помечен
+    одним `page_image` — его лицензию проверяет `import_wikipedia_photos`.
     """
     return str(props.get("page_image_free") or "").strip().replace("_", " ")
+
+
+def wiki_page_image(props: dict) -> str:
+    """Имя файла-лида статьи без признака свободного (`page_image`), иначе «»."""
+    return str(props.get("page_image") or "").strip().replace("_", " ")
 
 
 def import_wikipedia_photos(args) -> int:
     """Фото лида статьи Википедии → поле `фото_файл` карточек с полем `wikipedia`.
 
-    Берём только свободные файлы: Википедия отдаёт их в `page_image_free`, а
-    несвободные (добросовестное использование) — в `page_image`; по правилу
-    «нет лицензии — нет файла» (SCHEMA.md) такие не берём. Ссылку, лицензию и
-    автора потом дописывает `tmb import commons`.
+    Берём только свободные файлы: `page_image_free` — сразу, а помеченные одним
+    `page_image` (локальные файлы ru.wikipedia) — сверив лицензию с Викискладом и
+    ru.wikipedia. Несвободные («Добросовестное использование») пропускаем: по
+    правилу «нет лицензии — нет файла» (SCHEMA.md). Ссылку, лицензию и автора
+    потом дописывает `tmb import commons`.
     """
     import hashlib
 
@@ -611,6 +619,7 @@ def import_wikipedia_photos(args) -> int:
     titles = sorted({str(c.front["wikipedia"]) for c in todo})
     print(f"wikipedia-photos: карточек {len(todo)}, уникальных статей {len(titles)}")
     found: dict[str, str] = {}
+    pending: dict[str, str] = {}
     missing = disambig = unfree = nofree = 0
     for start in range(0, len(titles), 20):
         batch = titles[start:start + 20]
@@ -636,14 +645,27 @@ def import_wikipedia_photos(args) -> int:
                 disambig += 1
                 continue
             free = wiki_free_image(props)
-            if not free:
-                if props.get("page_image"):
-                    unfree += 1
-                else:
-                    nofree += 1
-                continue
-            found[title] = free
+            if free:
+                found[title] = free
+            elif wiki_page_image(props):
+                pending[title] = wiki_page_image(props)
+            else:
+                nofree += 1
         print(f"  пакет {start // 20 + 1}/{(len(titles) + 19) // 20}: фото {len(found)}", flush=True)
+
+    if pending:
+        names = sorted(set(pending.values()))
+        print(f"  лицензии локальных файлов ru.wikipedia: {len(names)}")
+        info = _imageinfo(COMMONS_API, names, "wikipedia-photos")
+        rest = [n for n in names if n not in info]
+        if rest:
+            info.update(_imageinfo(RUWIKI_API, rest, "wikipedia-photos-ruwiki"))
+        for title, name in pending.items():
+            meta = info.get(name)
+            if meta and ph.FREE_LICENSE_RE.match(meta["лицензия"] or ""):
+                found[title] = name
+            else:
+                unfree += 1
 
     written = 0
     for card in todo:
