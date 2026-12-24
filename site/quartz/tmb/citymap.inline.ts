@@ -165,7 +165,7 @@ function makePhotoItem(
   const slug = slugFor(entry.title)
   const parts: string[] = ['<div class="tmb-cm-popup">']
   if (entry.thumb) {
-    const img = new URL(assetRoot + entry.thumb, document.baseURI).href
+    const img = new URL(entry.thumb, assetRoot).href
     const imgTag = `<img src="${img}" alt="${escapeHtml(entry.title)}" loading="lazy">`
     parts.push(
       slug ? `<a class="internal" href="${new URL(assetRoot + slug, document.baseURI).href}">${imgTag}</a>` : imgTag,
@@ -248,7 +248,10 @@ function makeObjectItem(
   const slug = slugFor(entry.title)
   const parts: string[] = ['<div class="tmb-cm-popup">']
   if (entry.thumb) {
-    const img = new URL(entry.thumb, document.baseURI).href
+    // thumb у объекта — либо адрес Викисклада, либо путь от корня сайта
+    // (`фотографии/файлы/F-0020.jpg`): разрешаем от корня, а не от адреса
+    // страницы карты — иначе получается /служебное/фотографии/файлы/… → 404.
+    const img = new URL(entry.thumb, assetRoot).href
     const imgTag = `<img src="${escapeHtml(img)}" alt="${escapeHtml(entry.title)}" loading="lazy">`
     parts.push(
       slug ? `<a class="internal" href="${new URL(assetRoot + slug, document.baseURI).href}">${imgTag}</a>` : imgTag,
