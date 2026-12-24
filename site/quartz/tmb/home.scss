@@ -1,0 +1,394 @@
+@use "../styles/variables.scss" as *;
+
+// Главная страница: обложка, цифры, плитки разделов, лента снимков,
+// столбики десятилетий и анонс карты. Акцент — тёплый «кирпич/терракота»
+// (только на главной, остальные страницы живут на палитре Quartz).
+// Цвета берём из переменных темы, чтобы работала и тёмная тема.
+
+.tmb-home {
+  --tmb-c-accent: #b4542f;
+  --tmb-c-accent-soft: #f6ebe4;
+  --tmb-c-card: #ffffff;
+  margin: 0 0 1rem;
+}
+
+:root[saved-theme="dark"] .tmb-home {
+  --tmb-c-accent: #e0936c;
+  --tmb-c-accent-soft: rgba(224, 147, 108, 0.14);
+  --tmb-c-card: #1e1e21;
+}
+
+// --- обложка ---
+.tmb-home-hero {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  min-height: 340px;
+  border-radius: 18px;
+  overflow: hidden;
+  color: #fff;
+  box-shadow: 0 18px 40px -24px rgba(27, 39, 51, 0.55);
+
+  & img.tmb-home-hero-bg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    margin: 0;
+    border-radius: 0;
+    object-fit: cover;
+    object-position: center 40%;
+  }
+}
+
+.tmb-home-hero-veil {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(20, 24, 30, 0.05) 0%,
+    rgba(20, 24, 30, 0.55) 55%,
+    rgba(18, 22, 28, 0.88) 100%
+  );
+}
+
+.tmb-home-hero-credit {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.9rem;
+  padding: 0.18rem 0.5rem;
+  border-radius: 6px;
+  background: rgba(20, 24, 30, 0.45);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 0.75rem;
+}
+
+.tmb-home-hero-inner {
+  position: relative;
+  width: 100%;
+  padding: 1.75rem 2rem 1.9rem;
+}
+
+.tmb-home-kicker {
+  display: inline-block;
+  padding: 0.25rem 0.65rem;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  backdrop-filter: blur(4px);
+}
+
+h1.tmb-home-title {
+  margin: 0.8rem 0 0.5rem;
+  color: #fff;
+  font-size: clamp(1.7rem, 3.6vw, 2.6rem);
+  line-height: 1.12;
+}
+
+.tmb-home-lead {
+  max-width: 40rem;
+  margin: 0;
+  color: rgba(255, 255, 255, 0.9) !important;
+}
+
+.tmb-home-cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 1.1rem;
+
+  & a,
+  & button {
+    padding: 0.6rem 1rem;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+    font: inherit;
+    font-size: 0.95rem;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    backdrop-filter: blur(4px);
+  }
+
+  & a.primary {
+    border-color: var(--tmb-c-accent);
+    background: var(--tmb-c-accent);
+  }
+}
+
+// --- цифры ---
+.tmb-home-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 0.7rem;
+  margin: 1.1rem 0 0.2rem;
+}
+
+.tmb-home-stat {
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--lightgray);
+  border-radius: 12px;
+  background: var(--tmb-c-card);
+
+  & b {
+    display: block;
+    font-family: var(--headerFont);
+    font-size: 1.5rem;
+    line-height: 1.15;
+    color: var(--secondary);
+  }
+
+  & span {
+    font-size: 0.78rem;
+    color: var(--darkgray);
+  }
+}
+
+// --- секции ---
+.tmb-home-sec {
+  margin-top: 2.2rem;
+}
+
+.tmb-home-sec-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.7rem;
+  margin-bottom: 0.8rem;
+
+  & h2 {
+    margin: 0;
+    font-size: 1.35rem;
+  }
+}
+
+.tmb-home-more {
+  margin-left: auto;
+  font-size: 0.85rem;
+}
+
+// --- плитки разделов ---
+.tmb-home-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+  gap: 0.7rem;
+}
+
+.tmb-home-tile {
+  display: block;
+  padding: 0.85rem 0.85rem 0.7rem;
+  border: 1px solid var(--lightgray);
+  border-radius: 14px;
+  background: var(--tmb-c-card);
+  text-decoration: none;
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.12s ease;
+
+  &:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 22px -18px rgba(27, 39, 51, 0.6);
+  }
+}
+
+.tmb-home-tile-ic {
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.tmb-home-tile-name {
+  margin-top: 0.45rem;
+  font-family: var(--headerFont);
+  font-weight: 700;
+  font-size: 1.02rem;
+  // в узкой плитке «Фотографии» иначе рвётся по буквам
+  overflow-wrap: normal;
+  hyphens: none;
+}
+
+.tmb-home-tile-cnt {
+  color: var(--tmb-c-accent);
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.tmb-home-tile-desc {
+  margin-top: 0.2rem;
+  font-size: 0.78rem;
+  color: var(--darkgray);
+}
+
+// --- лента «Старый Тамбов» ---
+.tmb-home-shots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 0.7rem;
+}
+
+.tmb-home-shot {
+  display: block;
+  text-decoration: none;
+  color: var(--darkgray);
+
+  & img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    border-radius: 0;
+    object-fit: cover;
+    transition: transform 0.2s ease;
+  }
+
+  &:hover img {
+    transform: scale(1.04);
+  }
+}
+
+.tmb-home-shot-ph {
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border: 1px solid var(--lightgray);
+  border-radius: 12px;
+  background: var(--lightgray);
+}
+
+.tmb-home-shot-cap {
+  margin-top: 0.4rem;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.tmb-home-shot-yr {
+  font-weight: 700;
+  color: var(--secondary);
+}
+
+// --- десятилетия ---
+.tmb-home-bars {
+  padding: 1.1rem 1.1rem 0.75rem;
+  border: 1px solid var(--lightgray);
+  border-radius: 14px;
+  background: var(--tmb-c-card);
+}
+
+.tmb-home-plot {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 130px;
+}
+
+.tmb-home-bar {
+  flex: 1;
+  min-width: 2px;
+  border-radius: 5px 5px 0 0;
+  background: linear-gradient(180deg, #d8a38d, var(--tmb-c-accent));
+}
+
+.tmb-home-bar.big {
+  background: linear-gradient(180deg, #e2b49f, #a8431f);
+}
+
+.tmb-home-axis {
+  display: flex;
+  gap: 4px;
+  margin-top: 0.5rem;
+
+  & span {
+    flex: 1;
+    // без min-width: 0 подпись «1780» не даёт столбцу сжаться и график
+    // распирает вбок на узком экране
+    min-width: 0;
+    text-align: center;
+    white-space: nowrap;
+    font-size: 0.68rem;
+    color: var(--darkgray);
+  }
+}
+
+// На десктопе подпись к снимку — плашкой в углу обложки, на телефоне она
+// уезжала на плашку «База знаний о городе» и заменяется строкой под лидом.
+.tmb-home-hero-credit-inline {
+  display: none;
+}
+
+.tmb-home-note {
+  margin-top: 0.6rem;
+  font-size: 0.8rem;
+  color: var(--darkgray);
+}
+
+// --- анонс карты ---
+.tmb-home-mapcard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.9rem 1.1rem;
+  padding: 1.1rem;
+  border: 1px solid var(--lightgray);
+  border-radius: 14px;
+  background: var(--tmb-c-card);
+}
+
+.tmb-home-maptext {
+  max-width: 38rem;
+  font-size: 0.9rem;
+  color: var(--darkgray);
+}
+
+.tmb-home-btn {
+  margin-left: auto;
+  padding: 0.6rem 1rem;
+  border-radius: 10px;
+  background: var(--tmb-c-accent);
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.92rem;
+  text-decoration: none;
+}
+
+@media all and ($mobile) {
+  .tmb-home-hero {
+    min-height: 280px;
+  }
+
+  h1.tmb-home-title {
+    font-size: 1.6rem;
+  }
+
+  .tmb-home-hero-inner {
+    padding: 1.25rem 1.15rem 1.35rem;
+  }
+
+  // подпись к снимку в углу налезает на плашку «База знаний о городе» —
+  // показываем её строкой под лидом
+  .tmb-home-hero-credit {
+    display: none;
+  }
+
+  .tmb-home-hero-credit-inline {
+    display: block;
+    margin-top: 0.5rem;
+    font-size: 0.72rem;
+    color: rgba(255, 255, 255, 0.78);
+  }
+
+  // подписи десятилетий через одну: 21 столбик на 360 px иначе не влезает
+  .tmb-home-axis span:nth-child(even) {
+    visibility: hidden;
+  }
+
+  .tmb-home-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tmb-home-btn {
+    margin-left: 0;
+  }
+}

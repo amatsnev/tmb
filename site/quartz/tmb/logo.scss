@@ -1,5 +1,6 @@
-// Иконка сайта (site/static/icon.png) в двух местах: слева от названия в шапке
-// и крупно на главной. Обе ссылаются на один файл, поэтому стили общие.
+// Иконка сайта (site/static/icon.png) слева от названия в шапке сайта
+// (PageTitle). Крупная иконка на главной больше не нужна: её заменила
+// обложка компонента Home (site/quartz/tmb/Home.tsx).
 
 // Исходные правила штатного PageTitle — они приходят вместе с компонентом,
 // который мы заменили своим, так что переносим их сюда.
@@ -22,20 +23,4 @@
   height: 1em;
   margin-top: 0.1em;
   border-radius: 0.22em;
-}
-
-.tmb-logo-hero {
-  display: block;
-  width: 112px;
-  height: 112px;
-  border-radius: 20px;
-  margin: 0 0 1rem;
-}
-
-@media all and (max-width: 800px) {
-  .tmb-logo-hero {
-    width: 80px;
-    height: 80px;
-    border-radius: 14px;
-  }
 }
