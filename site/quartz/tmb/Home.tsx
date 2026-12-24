@@ -185,6 +185,15 @@ const Home: QuartzComponent = ({ fileData, allFiles, cfg }: QuartzComponentProps
     if (LOSSY.has(str(f["статус"]))) mapLost++
   }
 
+  // --- аудиогиды: карточки с полем `аудиогид` (ссылки на «Мобильный гид»
+  // и «Артефакт»); сводная таблица — список `списки/Аудиогиды`
+  let audioCards = 0
+  for (const card of cards) {
+    const v = card.frontmatter?.["аудиогид"]
+    const items = Array.isArray(v) ? v : [v]
+    if (items.some((u) => /^https?:\/\//.test(str(u)))) audioCards++
+  }
+
   const title = cfg?.pageTitle ?? "Вики по истории Тамбова"
   const lead =
     str(fm["description"]) ||
@@ -208,6 +217,18 @@ const Home: QuartzComponent = ({ fileData, allFiles, cfg }: QuartzComponentProps
     { ic: "🌉", name: "Сооружения", desc: "мосты, памятники, ворота", n: countOf("сооружение"), href: link("служебное/Каталог") + "#сооружение" },
     { ic: "🏢", name: "Учреждения", desc: "гимназии, банки, конторы", n: countOf("учреждение"), href: link("служебное/Каталог") + "#учреждение" },
     { ic: "📜", name: "Источники", desc: "реестр, по которым собрано", n: countOf("источник"), href: link("служебное/Каталог") + "#источник" },
+    // Список аудиогидов — сводная таблица по полю `аудиогид` (`tmb audioguides`).
+    ...(audioCards > 0
+      ? [
+          {
+            ic: "🎧",
+            name: "Аудиогиды",
+            desc: "звуковые экскурсии по объектам",
+            n: audioCards,
+            href: link("списки/Аудиогиды"),
+          },
+        ]
+      : []),
   ]
 
   const mapHref = link("служебное/Карта-Тамбова")

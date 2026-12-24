@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import collections
 import difflib
+import math
 import re
 import sys
 from pathlib import Path
@@ -353,20 +354,49 @@ def _render_conflicts() -> str:
     return "\n".join(out)
 
 
-def _render_catalog(cards) -> str:
+CATALOG_SUBPAGE_PREFIX = "Каталог — "
+
+
+def _catalog_parts(cards) -> list[tuple[str, list[str]]]:
+    """Классы каталога: [(type, [заголовки])] в порядке st.CLASSES, пустые пропущены."""
     by_type = collections.defaultdict(list)
     for card in cards:
         by_type[card.type].append(card.title)
-    out = []
+    parts = []
     for ctype in st.CLASSES:
         titles = sorted(by_type.get(ctype, []))
-        if not titles:
-            continue
+        if titles:
+            parts.append((ctype, titles))
+    return parts
+
+
+def _catalog_subpage_title(ctype: str) -> str:
+    """Заголовок подстраницы класса — по папке класса: «Каталог — Здания»."""
+    folder, _ = st.CLASSES[ctype]
+    return CATALOG_SUBPAGE_PREFIX + folder.capitalize()
+
+
+def _render_catalog(cards) -> tuple[str, dict[str, str]]:
+    """Каталог: короткий указатель по классам + подстраницы с полными списками.
+
+    Раньше все 1385 ссылок лежали в одном абзаце на одной странице (92 КБ
+    markdown → 408 КБ HTML, 1431 ссылка, «время чтения ~32 мин»). Теперь
+    «Каталог» — указатель: у каждого класса свой заголовок `## Здание` (якоря
+    `Каталог#здание`, на которые ведут плитки главной и карточки, остались на
+    месте) со счётчиком и ссылкой на подстраницу «Каталог — Здания» с полным
+    списком. Возвращает (текст указателя, {заголовок подстраницы: текст}).
+    """
+    out: list[str] = []
+    pages: dict[str, str] = {}
+    for ctype, titles in _catalog_parts(cards):
+        sub_title = _catalog_subpage_title(ctype)
         out.append(f"## {ctype.capitalize()}")
         out.append("")
-        out.append(f"Всего: {len(titles)}. " + ", ".join(f"[[{t}]]" for t in titles))
+        out.append(f"Всего: {len(titles)}. Полный список — [[{sub_title}]].")
         out.append("")
-    return "\n".join(out)
+        pages[sub_title] = (f"Всего: {len(titles)}. "
+                            + ", ".join(f"[[{t}]]" for t in titles))
+    return "\n".join(out), pages
 
 
 def cmd_gen(args) -> int:
@@ -374,12 +404,14 @@ def cmd_gen(args) -> int:
     index = st.build_index(cards)
     broken = _link_report(cards, index)
     counts = _wanted_data(cards, index)
+    catalog, catalog_pages = _render_catalog(cards)
     written = [
         _write_auto("Нужные страницы", "Нужные страницы", _render_wanted(counts)),
         _write_auto("Статистика", "Статистика вики", _render_stats(cards, index, broken)),
         _write_auto("Спорное", "Спорное", _render_conflicts()),
-        _write_auto("Каталог", "Каталог", _render_catalog(cards)),
+        _write_auto("Каталог", "Каталог", catalog),
     ]
+    written += [_write_auto(title, title, body) for title, body in catalog_pages.items()]
     for path in written:
         print("записано:", path.relative_to(st.ROOT))
     import tmb_collect
@@ -416,6 +448,9 @@ def cmd_stats(args) -> int:
 
 
 # --- dups ---------------------------------------------------------------
+
+# Классы объектов, которые рисуются на «Карте Тамбова» (`tmb_buildings.BUILDING_KINDS`).
+MAP_KINDS = ("здание", "храм", "сооружение", "учреждение", "предприятие")
 
 ADDR_SUFFIX_RE = re.compile(
     r"\s*\(\s*(?:улица|ул\.|переулок|проезд|бульвар|площадь|шоссе|набережная|"
@@ -461,6 +496,8 @@ def _similar_cores(cores: set[str], cutoff: float) -> set[frozenset[str]]:
 
 
 def cmd_dups(args) -> int:
+    if getattr(args, "map", False):
+        return cmd_dups_map(args)
     cards = _all_cards()
     by_type = collections.defaultdict(list)
     for card in cards:
@@ -491,6 +528,50 @@ def cmd_dups(args) -> int:
             found += 1
     print(f"похожих пар: {found}")
     return 1 if found and args.strict else 0
+
+
+def _distance_m(a: tuple[float, float], b: tuple[float, float]) -> float:
+    """Расстояние между двумя точками [широта, долгота] в метрах (гаверсинус)."""
+    lat1, lon1 = a
+    lat2, lon2 = b
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    h = (math.sin(dp / 2) ** 2
+         + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dl / 2) ** 2)
+    return 2 * 6371000 * math.asin(math.sqrt(h))
+
+
+def _near_pairs(cards, limit_m: float) -> list[tuple[float, st.Card, st.Card]]:
+    """Пары объектов карты, чьи точки ближе limit_m метров (по возрастанию)."""
+    points: list[tuple[tuple[float, float], st.Card]] = []
+    for card in cards:
+        if card.type not in MAP_KINDS:
+            continue
+        coords = card.front.get("координаты")
+        if isinstance(coords, (list, tuple)) and len(coords) == 2:
+            try:
+                points.append(((float(coords[0]), float(coords[1])), card))
+            except (TypeError, ValueError):
+                continue
+    out: list[tuple[float, st.Card, st.Card]] = []
+    for i in range(len(points)):
+        pt_a, card_a = points[i]
+        for j in range(i + 1, len(points)):
+            dist = _distance_m(pt_a, points[j][0])
+            if dist <= limit_m:
+                out.append((dist, card_a, points[j][1]))
+    out.sort(key=lambda item: item[0])
+    return out
+
+
+def cmd_dups_map(args) -> int:
+    """`tmb dups --map`: пары объектов на карте, стоящие в одной точке (или рядом)."""
+    pairs = _near_pairs(_all_cards(), args.near)
+    for dist, a, b in pairs:
+        same_place = "одна точка" if dist < 1 else f"{dist:.0f} м"
+        print(f"  {same_place:>9} | {a.id} «{a.title}» ↔ {b.id} «{b.title}»")
+    print(f"рядом на карте: {len(pairs)} (порог {args.near:g} м)")
+    return 1 if pairs and args.strict else 0
 
 
 # --- mentions (викификатор) ---------------------------------------------
@@ -628,6 +709,10 @@ def main(argv=None) -> int:
     p = sub.add_parser("dups", help="похожие названия и общие wikidata")
     p.add_argument("--cutoff", type=float, default=0.87)
     p.add_argument("--strict", action="store_true")
+    p.add_argument("--map", action="store_true",
+                   help="вместо имён сравнивать точки на карте (по координатам)")
+    p.add_argument("--near", type=float, default=25.0,
+                   help="порог близости на карте в метрах (для --map), по умолчанию 25")
     p.set_defaults(func=cmd_dups)
 
     p = sub.add_parser("mentions", help="найти незалинкованные упоминания")

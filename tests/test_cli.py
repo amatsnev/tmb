@@ -12,6 +12,7 @@ TMB_SLOW=1 to include it (skipped by default).
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -57,10 +58,13 @@ class VersionAssetsTest(unittest.TestCase):
             dep = Path(tmp)
             (dep / "index.css").write_text("body{}", encoding="utf-8")
             (dep / "postscript.js").write_text("console.log(1)", encoding="utf-8")
+            (dep / "static").mkdir()
+            (dep / "static" / "contentIndex.json").write_text('{"a":{}}', encoding="utf-8")
             page = dep / "a" / "b.html"
             page.parent.mkdir(parents=True)
             page.write_text(
                 '<!DOCTYPE html><html><head><title>x</title>'
+                '<script>const fetchData = fetch("../static/contentIndex.json")</script>'
                 '<script src="../postscript.js"></script>'
                 '<link rel="stylesheet" href="../index.css"/></head></html>',
                 encoding="utf-8",
@@ -70,6 +74,7 @@ class VersionAssetsTest(unittest.TestCase):
             html = page.read_text(encoding="utf-8")
             self.assertRegex(html, r'postscript\.js\?v=[0-9a-f]{8}')
             self.assertRegex(html, r'index\.css\?v=[0-9a-f]{8}')
+            self.assertRegex(html, r'static/contentIndex\.json\?v=[0-9a-f]{8}')
             meta = re.search(r'<meta name="tmb-build" content="([0-9a-f]{8})">', html)
             self.assertIsNotNone(meta, html)
             self.assertIn(f"?v={meta.group(1)}", html)
@@ -77,7 +82,218 @@ class VersionAssetsTest(unittest.TestCase):
             tmb_site._version_assets(dep)
             again = page.read_text(encoding="utf-8")
             self.assertEqual(again.count('name="tmb-build"'), 1)
-            self.assertEqual(again.count("?v="), 2)
+            self.assertEqual(again.count("?v="), 3)
+
+            # смена индекса меняет хеш сборки, повторный ?v не дублируется
+            (dep / "static" / "contentIndex.json").write_text('{"a":{"b":1}}', encoding="utf-8")
+            tmb_site._version_assets(dep)
+            changed = page.read_text(encoding="utf-8")
+            meta2 = re.search(r'<meta name="tmb-build" content="([0-9a-f]{8})">', changed)
+            self.assertNotEqual(meta2.group(1), meta.group(1))
+            self.assertEqual(changed.count("?v="), 3)
+            self.assertIn(f'static/contentIndex.json?v={meta2.group(1)}', changed)
+
+
+class SplitContentIndexTest(unittest.TestCase):
+    def test_moves_card_texts_to_separate_file_once(self):
+        sys.path.insert(0, str(TOOLS))
+        import tmb_site
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dep = Path(tmp)
+            static = dep / "static"
+            static.mkdir()
+            index = static / "contentIndex.json"
+            index.write_text(
+                json.dumps({
+                    "здания/дом": {
+                        "slug": "здания/дом",
+                        "filePath": "здания/дом.md",
+                        "title": "Дом",
+                        "links": ["улицы/Улица"],
+                        "tags": ["здание"],
+                        "content": "Текст дома",
+                    },
+                    "улицы/Улица": {
+                        "slug": "улицы/Улица",
+                        "filePath": "улицы/Улица.md",
+                        "title": "Улица",
+                        "links": [],
+                        "tags": [],
+                        "content": "Текст улицы",
+                    },
+                }, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            moved = tmb_site._split_content_index(dep)
+            self.assertEqual(moved, 2)
+
+            light = json.loads(index.read_text(encoding="utf-8"))
+            self.assertEqual(set(light["здания/дом"]), {"slug", "filePath", "title", "links", "tags"})
+            self.assertEqual(light["здания/дом"]["filePath"], "здания/дом.md")
+            texts = json.loads((static / "searchContent.json").read_text(encoding="utf-8"))
+            self.assertEqual(texts, {"здания/дом": "Текст дома", "улицы/Улица": "Текст улицы"})
+
+            # повторный прогон ничего не ломает и тексты не затирает
+            self.assertEqual(tmb_site._split_content_index(dep), 0)
+            self.assertEqual(
+                json.loads((static / "searchContent.json").read_text(encoding="utf-8")),
+                {"здания/дом": "Текст дома", "улицы/Улица": "Текст улицы"},
+            )
+
+    def test_no_index_is_silent_zero(self):
+        sys.path.insert(0, str(TOOLS))
+        import tmb_site
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dep = Path(tmp)
+            (dep / "static").mkdir()
+            self.assertEqual(tmb_site._split_content_index(dep), 0)
+            self.assertFalse((dep / "static" / "searchContent.json").exists())
+
+
+class VendorPatchesTest(unittest.TestCase):
+    """Патчи вендорских скриптов: идемпотентны, без шаблона — предупреждение."""
+
+    @staticmethod
+    def _site():
+        sys.path.insert(0, str(TOOLS))
+        import tmb_site
+
+        return tmb_site
+
+    def test_search_patches_apply_once(self):
+        tmb_site = self._site()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "search.inline.ts"
+            path.write_text(
+                'import { FullSlug, normalizeRelativeURLs, resolveRelative } from "../../util/path"\n'
+                "let indexPopulated = false\n"
+                "async function fillDocument(data: ContentIndex) {\n"
+                "  if (indexPopulated) return\n"
+                "}\n"
+                "  registerEscapeHandler(container, hideSearch)\n"
+                "  await fillDocument(data)\n"
+                "}\n"
+                '    container.classList.add("active")\n'
+                "    searchBar.focus()\n"
+                "  }\n"
+                '  async function onType(e: HTMLElementEventMap["input"]) {\n'
+                "    if (!searchLayout || !index) return\n"
+                "  }\n"
+                "        content: fileData.content,\n",
+                encoding="utf-8",
+            )
+            self.assertTrue(tmb_site._patch_search_lazy_index(path))
+            self.assertTrue(tmb_site._patch_search_texts(path))
+            once = path.read_text(encoding="utf-8")
+            self.assertIn("function ensureIndex(): Promise<void> {", once)
+            self.assertIn("prepareSearchData(data)", once)
+            self.assertIn("static/searchContent.json", once)
+            self.assertIn("getFullSlug", once)
+            self.assertIn("registerEscapeHandler(container, hideSearch)\n  searchData = data", once)
+            self.assertIn("void ensureIndex()", once)
+            self.assertIn("await ensureIndex()", once)
+
+            # повторный прогон — тот же текст
+            self.assertTrue(tmb_site._patch_search_lazy_index(path))
+            self.assertTrue(tmb_site._patch_search_texts(path))
+            self.assertEqual(path.read_text(encoding="utf-8"), once)
+
+    def test_search_patch_warns_when_template_missing(self):
+        tmb_site = self._site()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "search.inline.ts"
+            path.write_text("// другая версия Quartz\n", encoding="utf-8")
+            self.assertFalse(tmb_site._patch_search_lazy_index(path))
+            self.assertEqual(path.read_text(encoding="utf-8"), "// другая версия Quartz\n")
+
+    def test_texts_patch_warns_without_lazy_hook(self):
+        tmb_site = self._site()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "search.inline.ts"
+            path.write_text(
+                'import { FullSlug, normalizeRelativeURLs, resolveRelative } from "../../util/path"\n',
+                encoding="utf-8",
+            )
+            self.assertFalse(tmb_site._patch_search_texts(path))
+
+    def test_popover_patch_applies_once(self):
+        tmb_site = self._site()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "popover.inline.ts"
+            path.write_text(tmb_site.POPOVER_OLD + "\n", encoding="utf-8")
+            self.assertTrue(tmb_site._patch_popover_delegate(path))
+            once = path.read_text(encoding="utf-8")
+            self.assertIn("popoverHandlersAttached", once)
+            self.assertIn('document.addEventListener("mouseover"', once)
+            self.assertNotIn("link.addEventListener(\"mouseenter\", mouseEnterHandler)", once)
+            self.assertTrue(tmb_site._patch_popover_delegate(path))
+            self.assertEqual(path.read_text(encoding="utf-8"), once)
+
+    def test_popover_patch_warns_when_template_missing(self):
+        tmb_site = self._site()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "popover.inline.ts"
+            path.write_text("// другая версия Quartz\n", encoding="utf-8")
+            self.assertFalse(tmb_site._patch_popover_delegate(path))
+
+    def test_encoder_patch_idempotent(self):
+        tmb_site = self._site()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "search.inline.ts"
+            path.write_text(tmb_site.SEARCH_WS_OLD + "\n", encoding="utf-8")
+            saved = tmb_site.SEARCH_INLINE
+            tmb_site.SEARCH_INLINE = path
+            try:
+                self.assertTrue(tmb_site._patch_search_encoder())
+                once = path.read_text(encoding="utf-8")
+                self.assertIn(tmb_site.SEARCH_WS_NEW, once)
+                self.assertTrue(tmb_site._patch_search_encoder())
+                self.assertEqual(path.read_text(encoding="utf-8"), once)
+            finally:
+                tmb_site.SEARCH_INLINE = saved
+
+    def test_graph_patch_applies_once(self):
+        tmb_site = self._site()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "graph.inline.ts"
+            anchors = "\n".join(old for old, _ in tmb_site.GRAPH_LAZY_PAIRS)
+            path.write_text(anchors + "\n", encoding="utf-8")
+            self.assertTrue(tmb_site._patch_graph_lazy(path))
+            once = path.read_text(encoding="utf-8")
+            self.assertIn('button.className = "tmb-graph-show"', once)
+            self.assertIn("Показать граф связей", once)
+            self.assertIn("function wake(ms = 400)", once)
+            self.assertIn("if (localGraphDrawn) void renderLocalGraph()", once)
+            self.assertIn("scheduleFrame()", once)
+            self.assertNotIn(
+                "app.renderer.render(stage)\n    requestAnimationFrame(animate)", once
+            )
+            self.assertNotIn("localGraphObserver", once)
+            # повторный прогон — тот же текст
+            self.assertTrue(tmb_site._patch_graph_lazy(path))
+            self.assertEqual(path.read_text(encoding="utf-8"), once)
+
+    def test_graph_patch_upgrades_visibility_variant(self):
+        tmb_site = self._site()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "graph.inline.ts"
+            path.write_text(tmb_site.GRAPH_LOCAL_BLOCK_VISIBLE + "\n", encoding="utf-8")
+            self.assertTrue(tmb_site._patch_graph_lazy(path))
+            patched = path.read_text(encoding="utf-8")
+            self.assertIn("tmb-graph-show", patched)
+            self.assertNotIn("localGraphObserver", patched)
+            self.assertTrue(tmb_site._patch_graph_lazy(path))
+            self.assertEqual(path.read_text(encoding="utf-8"), patched)
+
+    def test_graph_patch_warns_when_template_missing(self):
+        tmb_site = self._site()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "graph.inline.ts"
+            path.write_text("// другая версия Quartz\n", encoding="utf-8")
+            self.assertFalse(tmb_site._patch_graph_lazy(path))
+            self.assertEqual(path.read_text(encoding="utf-8"), "// другая версия Quartz\n")
 
 
 class ReadOnlyCommandsTest(unittest.TestCase):

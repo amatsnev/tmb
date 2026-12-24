@@ -102,6 +102,25 @@ SEARCH_INLINE = QUARTZ_DIR / "quartz" / "components" / "scripts" / "search.inlin
 SEARCH_WS_OLD = "const isWhitespace = code === 32 || code === 9 || code === 10 || code === 13"
 SEARCH_WS_NEW = r"const isWhitespace = !/[\p{L}\p{N}]/u.test(char)"
 
+POPOVER_INLINE = QUARTZ_DIR / "quartz" / "components" / "scripts" / "popover.inline.ts"
+
+
+def _write_if_changed(path: Path, text: str) -> bool:
+    """Записать файл, только если текст действительно изменился."""
+    if path.read_text(encoding="utf-8") == text:
+        return False
+    path.write_text(text, encoding="utf-8")
+    return True
+
+
+def _replace_all(text: str, pairs: list[tuple[str, str]]) -> str | None:
+    """Заменить все пары «было → стало»; None, если хоть одного шаблона нет."""
+    for old, new in pairs:
+        if old not in text:
+            return None
+        text = text.replace(old, new, 1)
+    return text
+
 
 def _patch_search_encoder() -> bool:
     """Поиск Quartz: разделитель токенов — любой знак, кроме буквы и цифры.
@@ -126,15 +145,367 @@ def _patch_search_encoder() -> bool:
     return True
 
 
+# --- поиск: ленивый индекс ---------------------------------------------------
+#
+# Вендорский `search.inline.ts` в конце `setupSearch` делает `await fillDocument(data)`:
+# FlexSearch-индекс по всем 1399 документам (1,3 МБ поля `content`) строится на
+# КАЖДОЙ загрузке страницы — в замере это ~2,6 с процессорного времени в Node,
+# на телефоне в разы больше, даже если поиск никто не открывал. Переносим
+# `fillDocument` на первое открытие поиска (`showSearch` / первая буква в поле).
+
+SEARCH_LAZY_MARK = "function ensureIndex(): Promise<void> {"
+SEARCH_LAZY_ANCHOR = "let indexPopulated = false\nasync function fillDocument(data: ContentIndex) {"
+SEARCH_LAZY_BLOCK = """let indexPopulated = false
+// tmb: индекс строится не на каждой загрузке страницы, а при первом открытии
+// поиска (см. ensureIndex): это секунды работы на телефоне
+let searchData: ContentIndex | null = null
+let indexBuild: Promise<void> | null = null
+async function ensureIndex(): Promise<void> {
+  if (indexPopulated) return
+  if (!indexBuild && searchData) {
+    const data = searchData
+    indexBuild = (async () => {
+      await prepareSearchData(data)
+      await fillDocument(data)
+    })()
+  }
+  if (indexBuild) await indexBuild
+}
+async function prepareSearchData(data: ContentIndex): Promise<void> {
+  // tmb: хук для _patch_search_texts (тексты карточек из searchContent.json)
+}
+async function fillDocument(data: ContentIndex) {"""
+
+
+def _patch_search_lazy_index(path: Path | None = None) -> bool:
+    """Поиск: FlexSearch-индекс строится при первом открытии поиска, а не на загрузке.
+
+    Идемпотентно; если шаблон в новой версии Quartz не найден — предупреждение и
+    файл не трогаем (сборка идёт дальше, просто без ускорения).
+    """
+    path = path or SEARCH_INLINE
+    if not path.exists():
+        print("  поиск: нет search.inline.ts — патч ленивого индекса пропущен")
+        return False
+    text = path.read_text(encoding="utf-8")
+    if SEARCH_LAZY_MARK in text:
+        return True
+    new = _replace_all(text, [
+        (SEARCH_LAZY_ANCHOR, SEARCH_LAZY_BLOCK),
+        (
+            "  registerEscapeHandler(container, hideSearch)\n  await fillDocument(data)\n}",
+            "  registerEscapeHandler(container, hideSearch)\n  searchData = data\n}",
+        ),
+        (
+            '    container.classList.add("active")\n    searchBar.focus()\n  }',
+            '    container.classList.add("active")\n    searchBar.focus()\n    void ensureIndex()\n  }',
+        ),
+        (
+            '  async function onType(e: HTMLElementEventMap["input"]) {\n    if (!searchLayout || !index) return',
+            '  async function onType(e: HTMLElementEventMap["input"]) {\n    if (!searchLayout || !index) return\n    await ensureIndex()',
+        ),
+    ])
+    if new is None:
+        print("  поиск: шаблон для ленивого индекса не найден (новая версия Quartz?) — патч пропущен")
+        return False
+    path.write_text(new, encoding="utf-8")
+    print("  поиск: FlexSearch-индекс строится при первом открытии поиска, а не на каждой странице")
+    return True
+
+
+# --- поиск: тексты карточек отдельно от индекса -------------------------------
+#
+# `static/contentIndex.json` — 3,4 МБ (534 КБ gzip), из них 1,3 МБ — поле
+# `content` (текст карточек), нужное только поиску. `_split_content_index` в
+# `cmd_build` выносит тексты в `static/searchContent.json`; граф, проводник и
+# переходы по ссылкам читают лёгкий индекс (1,17 МБ / 115 КБ gzip). Здесь —
+# подкачка текстов в ленивом `ensureIndex` до построения индекса.
+
+SEARCH_TEXTS_MARK = '"/static/searchContent.json" + (build'
+SEARCH_TEXTS_HOOK = (
+    "async function prepareSearchData(data: ContentIndex): Promise<void> {\n"
+    "  // tmb: хук для _patch_search_texts (тексты карточек из searchContent.json)\n"
+    "}"
+)
+SEARCH_TEXTS_OLD_URL = '    const url = pathToRoot(getFullSlug(window)) + "/static/searchContent.json"'
+SEARCH_TEXTS_NEW_URL = """    // версия сборки (?v=) — чтобы после пересборки не читался старый файл из кеша
+    const build = document.querySelector('meta[name="tmb-build"]')?.getAttribute("content") || ""
+    const url = pathToRoot(getFullSlug(window)) + "/static/searchContent.json" + (build ? "?v=" + build : "")"""
+SEARCH_TEXTS_IMPL = """let searchTextsLoaded = false
+async function prepareSearchData(data: ContentIndex): Promise<void> {
+  // tmb: тексты карточек лежат отдельно (static/searchContent.json) и читаются
+  // один раз — когда поиск реально открыли
+  if (searchTextsLoaded) return
+  searchTextsLoaded = true
+  try {
+""" + SEARCH_TEXTS_NEW_URL + """
+    const resp = await fetch(url)
+    if (!resp.ok) return
+    const texts = (await resp.json()) as Record<string, string>
+    for (const [slug, content] of Object.entries(texts)) {
+      const item = data[slug as FullSlug]
+      if (item) item.content = content
+    }
+  } catch (err) {
+    console.warn("[tmb] searchContent.json не прочитан:", err)
+  }
+}"""
+
+
+def _patch_search_texts(path: Path | None = None) -> bool:
+    """Поиск: тексты карточек подкачиваются из static/searchContent.json.
+
+    Нужен вместе с `_split_content_index` (cmd_build): без поля `content` в
+    contentIndex.json поиск по словам не нашёл бы ничего, пока тексты не
+    прочитаны. Патч идемпотентен и зависит от `_patch_search_lazy_index` —
+    вставляет реализацию в его хук `prepareSearchData`.
+    """
+    path = path or SEARCH_INLINE
+    if not path.exists():
+        print("  поиск: нет search.inline.ts — патч текстов пропущен")
+        return False
+    text = path.read_text(encoding="utf-8")
+    if SEARCH_TEXTS_MARK in text:
+        return True
+    if SEARCH_TEXTS_OLD_URL in text:
+        # уже пропатчено раньше, но без ?v= — обновляем строку с URL
+        path.write_text(text.replace(SEARCH_TEXTS_OLD_URL, SEARCH_TEXTS_NEW_URL, 1),
+                        encoding="utf-8")
+        print("  поиск: searchContent.json читается с ?v=<хеш сборки>")
+        return True
+    new = _replace_all(text, [
+        (
+            'import { FullSlug, normalizeRelativeURLs, resolveRelative } from "../../util/path"',
+            'import { FullSlug, getFullSlug, normalizeRelativeURLs, pathToRoot, resolveRelative } from "../../util/path"',
+        ),
+        (SEARCH_TEXTS_HOOK, SEARCH_TEXTS_IMPL),
+        ("        content: fileData.content,", '        content: fileData.content ?? "",'),
+    ])
+    if new is None:
+        print("  поиск: хук prepareSearchData не найден — патч текстов пропущен")
+        return False
+    path.write_text(new, encoding="utf-8")
+    print("  поиск: тексты карточек читаются из static/searchContent.json при первом поиске")
+    return True
+
+
+# --- попапы: делегирование ----------------------------------------------------
+#
+# Вендорский `popover.inline.ts` на каждом `nav` вешает по два слушателя
+# (`mouseenter`/`mouseleave`) на КАЖДУЮ `a.internal` — на «Каталоге» это 1431
+# ссылка и 2882 слушателя. Заменяем на два слушателя документа: `closest("a.internal")`
+# ищет ссылку под курсором.
+
+POPOVER_MARK = "popoverHandlersAttached"
+POPOVER_OLD = """document.addEventListener("nav", () => {
+  const links = [...document.querySelectorAll("a.internal")] as HTMLAnchorElement[]
+  for (const link of links) {
+    link.addEventListener("mouseenter", mouseEnterHandler)
+    link.addEventListener("mouseleave", clearActivePopover)
+    window.addCleanup(() => {
+      link.removeEventListener("mouseenter", mouseEnterHandler)
+      link.removeEventListener("mouseleave", clearActivePopover)
+    })
+  }
+})"""
+POPOVER_NEW = """// tmb: попапы через делегирование — два слушателя документа вместо пары на
+// каждую внутреннюю ссылку (на «Каталоге» их 1431)
+let popoverHandlersAttached = false
+document.addEventListener("nav", () => {
+  if (popoverHandlersAttached) return
+  popoverHandlersAttached = true
+  document.addEventListener("mouseover", (ev) => {
+    const link = (ev.target as Element | null)?.closest?.("a.internal") as HTMLAnchorElement | null
+    if (!link || link === activeAnchor || link.dataset.noPopover === "true") return
+    void mouseEnterHandler.call(link, ev)
+  })
+  document.addEventListener("mouseout", (ev) => {
+    const link = (ev.target as Element | null)?.closest?.("a.internal") as HTMLAnchorElement | null
+    if (!link) return
+    const to = ev.relatedTarget as Node | null
+    if (to && link.contains(to)) return
+    if (activeAnchor === link) clearActivePopover()
+  })
+})"""
+
+
+def _patch_popover_delegate(path: Path | None = None) -> bool:
+    """Попапы: слушатели на document вместо пары на каждую `a.internal`."""
+    path = path or POPOVER_INLINE
+    if not path.exists():
+        print("  попапы: нет popover.inline.ts — патч делегирования пропущен")
+        return False
+    text = path.read_text(encoding="utf-8")
+    if POPOVER_MARK in text:
+        return True
+    if POPOVER_OLD not in text:
+        print("  попапы: шаблон обработчика не найден (новая версия Quartz?) — патч пропущен")
+        return False
+    path.write_text(text.replace(POPOVER_OLD, POPOVER_NEW, 1), encoding="utf-8")
+    print("  попапы: mouseover/mouseout на document (2 слушателя вместо пары на каждую ссылку)")
+    return True
+
+
+# --- граф связей: по кнопке и сон цикла кадров --------------------------------
+#
+# Вендорский `graph.inline.ts` на каждом `nav` сразу строит pixi-приложение
+# (WebGL), запускает d3-симуляцию и крутит `requestAnimationFrame(animate)` с
+# `app.renderer.render(stage)` в каждом кадре — бесконечно, даже когда граф
+# давно устоялся и вкладка просто открыта. В замере (headless без GPU) это
+# ~1 с скрипта и ~8 с задач главного потока на обычной карточке; подписи узлов
+# рисуются как Text с resolution = devicePixelRatio * 4.
+#
+# Патч делает две вещи:
+#   1) локальный граф не строится сам: вместо холста в блоке — кнопка
+#      «Показать граф связей» (класс `tmb-graph-show`, стиль — в custom.scss),
+#      pixi/WebGL и d3 поднимаются по клику;
+#   2) цикл кадров спит, пока не идёт симуляция (alpha > alphaMin) и с
+#      последнего движения не прошло 400 мс; просыпается на наведение
+#      (renderPixiFromD3), перетаскивание (dragstarted) и зум.
+
+GRAPH_INLINE = QUARTZ_DIR / "quartz" / "components" / "scripts" / "graph.inline.ts"
+GRAPH_LAZY_MARK = "tmb-graph-show"
+GRAPH_LOCAL_BLOCK_OLD = """  await renderLocalGraph()
+  const handleThemeChange = () => {
+    void renderLocalGraph()
+  }"""
+GRAPH_LOCAL_BLOCK_CLICK = """  // tmb: локальный граф рисуется по кнопке «Показать граф»: pixi/WebGL и
+  // симуляция d3 на каждой странице — ~1 с скрипта и постоянный цикл кадров
+  let localGraphDrawn = false
+  async function drawLocalGraph() {
+    localGraphDrawn = true
+    await renderLocalGraph()
+  }
+  for (const container of document.getElementsByClassName("graph-container")) {
+    const holder = container as HTMLElement
+    const button = document.createElement("button")
+    button.type = "button"
+    button.className = "tmb-graph-show"
+    button.textContent = "Показать граф связей"
+    button.addEventListener("click", () => {
+      button.remove()
+      void drawLocalGraph()
+    })
+    holder.appendChild(button)
+  }
+
+  const handleThemeChange = () => {
+    if (localGraphDrawn) void renderLocalGraph()
+  }"""
+# Что было вставлено прошлой версией патча (рендер по видимости) — такие файлы
+# обновляем на кнопку, чтобы `tmb site sync` работал и на уже пропатченном
+# /opt/quartz.
+GRAPH_LOCAL_BLOCK_VISIBLE = """  // tmb: локальный граф рисуется, только когда его блок подъезжает к экрану:
+  // pixi/WebGL и симуляция d3 на каждой странице — ~1 с скрипта и постоянный
+  // цикл кадров; на телефоне граф и так уезжает под статью
+  let localGraphDrawn = false
+  const localGraphObserver = new IntersectionObserver(
+    (entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return
+      localGraphObserver.disconnect()
+      localGraphDrawn = true
+      void renderLocalGraph()
+    },
+    { rootMargin: "200px 0px" },
+  )
+  for (const container of document.getElementsByClassName("graph-container")) {
+    localGraphObserver.observe(container)
+  }
+  window.addCleanup(() => localGraphObserver.disconnect())
+
+  const handleThemeChange = () => {
+    if (localGraphDrawn) void renderLocalGraph()
+  }"""
+GRAPH_LAZY_PAIRS = [
+    (
+        "  function renderPixiFromD3() {\n    renderNodes()\n    renderLinks()\n    renderLabels()\n  }",
+        "  function renderPixiFromD3() {\n    renderNodes()\n    renderLinks()\n    renderLabels()\n    wake()\n  }",
+    ),
+    (
+        '        .on("start", function dragstarted(event) {\n          if (!event.active) simulation.alphaTarget(1).restart()',
+        '        .on("start", function dragstarted(event) {\n          wake()\n          if (!event.active) simulation.alphaTarget(1).restart()',
+    ),
+    (
+        "            if (!activeNodes.includes(label)) {\n              label.alpha = scaleOpacity\n            }\n          }\n        }),",
+        "            if (!activeNodes.includes(label)) {\n              label.alpha = scaleOpacity\n            }\n          }\n          wake()\n        }),",
+    ),
+    (
+        "  let stopAnimation = false\n  function animate(time: number) {\n    if (stopAnimation) return",
+        """  let stopAnimation = false
+  // tmb: цикл кадров рисует, только пока идёт симуляция или недавно было
+  // движение (наведение, перетаскивание, зум); когда всё устоялось — спит
+  let awakeUntil = 0
+  let frameRequested = false
+  function scheduleFrame() {
+    if (stopAnimation || frameRequested) return
+    frameRequested = true
+    requestAnimationFrame(animate)
+  }
+  function wake(ms = 400) {
+    awakeUntil = Math.max(awakeUntil, performance.now() + ms)
+    scheduleFrame()
+  }
+  function animate(time: number) {
+    frameRequested = false
+    if (stopAnimation) return""",
+    ),
+    (
+        "    tweens.forEach((t) => t.update(time))\n    app.renderer.render(stage)\n    requestAnimationFrame(animate)\n  }\n\n  requestAnimationFrame(animate)\n  return () => {",
+        """    tweens.forEach((t) => t.update(time))
+    app.renderer.render(stage)
+    if (simulation.alpha() > simulation.alphaMin() || performance.now() < awakeUntil) {
+      scheduleFrame()
+    }
+  }
+
+  wake()
+  return () => {""",
+    ),
+    (GRAPH_LOCAL_BLOCK_OLD, GRAPH_LOCAL_BLOCK_CLICK),
+]
+
+
+def _patch_graph_lazy(path: Path | None = None) -> bool:
+    """Граф связей: локальный — по кнопке «Показать граф», цикл кадров спит.
+
+    Идемпотентно; все шесть якорей вендорского `graph.inline.ts` должны найтись,
+    иначе — предупреждение, файл не трогаем (сборка идёт дальше как была).
+    """
+    path = path or GRAPH_INLINE
+    if not path.exists():
+        print("  граф: нет graph.inline.ts — патч пропущен")
+        return False
+    text = path.read_text(encoding="utf-8")
+    if GRAPH_LAZY_MARK in text:
+        return True
+    if GRAPH_LOCAL_BLOCK_VISIBLE in text:
+        # уже пропатчено прошлой версией (рендер по видимости) — меняем на кнопку
+        path.write_text(text.replace(GRAPH_LOCAL_BLOCK_VISIBLE, GRAPH_LOCAL_BLOCK_CLICK, 1),
+                        encoding="utf-8")
+        print("  граф: локальный граф теперь рисуется по кнопке «Показать граф связей»")
+        return True
+    new = _replace_all(text, GRAPH_LAZY_PAIRS)
+    if new is None:
+        print("  граф: шаблон graph.inline.ts не найден (новая версия Quartz?) — патч пропущен")
+        return False
+    path.write_text(new, encoding="utf-8")
+    print("  граф: локальный граф рисуется по кнопке «Показать граф связей», цикл кадров спит после симуляции")
+    return True
+
+
 def cmd_sync(args=None) -> int:
     """Разложить наш слой (`site/quartz/`) в /opt/quartz.
 
     В репозитории — свои quartz.config.ts, quartz.layout.ts, пакет quartz/tmb/
     (компоненты, позже плагины) и site/static/ (наши ассеты: Leaflet и т. п.).
     /opt/quartz остаётся расходным: скачал заново — синхронизировал — собрал.
-    Единственная правка чужого файла — патч токенизатора поиска при каждом sync
-    (см. `_patch_search_encoder`): без неё запрос без кавычек не находит слова
-    в «ёлочках» — «модерн» не находил «Модерн».
+    Чужие файлы правятся только патчами при каждом sync (все — идемпотентны и
+    при отсутствии шаблона печатают предупреждение):
+      `_patch_search_encoder`      — токенизатор поиска: «модерн» находит «Модерн»;
+      `_patch_search_lazy_index`   — FlexSearch строится при первом открытии поиска;
+      `_patch_search_texts`        — тексты карточек из static/searchContent.json;
+      `_patch_popover_delegate`    — попапы через mouseover/mouseout на document;
+      `_patch_graph_lazy`          — граф по кнопке «Показать граф», цикл кадров спит.
     """
     if not (QUARTZ_DIR / "package.json").exists():
         print("Quartz не установлен: `tmb site init`")
@@ -170,6 +541,14 @@ def cmd_sync(args=None) -> int:
                          for p in our_static.rglob("*") if p.is_file())
     if _patch_search_encoder():
         copied.append("patched:quartz/components/scripts/search.inline.ts")
+    if _patch_search_lazy_index():
+        copied.append("patched:quartz/components/scripts/search.inline.ts (ленивый индекс)")
+    if _patch_search_texts():
+        copied.append("patched:quartz/components/scripts/search.inline.ts (тексты из searchContent.json)")
+    if _patch_popover_delegate():
+        copied.append("patched:quartz/components/scripts/popover.inline.ts (делегирование)")
+    if _patch_graph_lazy():
+        copied.append("patched:quartz/components/scripts/graph.inline.ts (ленивый рендер и сон)")
     SYNC_MANIFEST.write_text(json.dumps({
         "source": str(QUARTZ_SRC),
         "files": copied,
@@ -200,6 +579,9 @@ def cmd_build(args) -> int:
         return code
     pages = len(list(PUBLIC.rglob("*.html")))
     print(f"готово: {pages} HTML-страниц в {PUBLIC.relative_to(st.ROOT)}")
+    # Тексты карточек — отдельным файлом: в contentIndex.json они нужны только
+    # поиску, а грузится он на каждой странице (534 КБ gzip → 115 КБ gzip).
+    _split_content_index(PUBLIC)
     if getattr(args, "for_pages", False):
         # GitHub Pages: .nojekyll — иначе Jekyll не отдаёт пути, начинающиеся с «_»;
         # версия ассетов — чтобы давно открытая вкладка подхватила новый бандл.
@@ -246,7 +628,59 @@ NGINX_CONF = """server {{
 
 
 ASSET_VER_RE = re.compile(r'(href|src)="([^"]*?)(index\.css|prescript\.js|postscript\.js)"')
+# `static/contentIndex.json` стоит не в атрибуте, а в инлайновом скрипте
+# (`const fetchData = fetch("../static/contentIndex.json")`), поэтому отдельной
+# регуляркой: дописываем к нему тот же ?v=<хеш сборки>.
+CONTENT_INDEX_URL_RE = re.compile(r'(static/contentIndex\.json)(\?v=[0-9a-f]{8})?')
 BUILD_META_RE = re.compile(r'<meta name="tmb-build" content="[^"]*"\s*/?>')
+
+CONTENT_INDEX_NAME = "contentIndex.json"
+SEARCH_CONTENT_NAME = "searchContent.json"
+
+
+def _split_content_index(dep: Path) -> int:
+    """Вынести тексты карточек из static/contentIndex.json в searchContent.json.
+
+    `contentIndex.json` (3,4 МБ / 534 КБ gzip) читается на каждой странице — им
+    живут граф связей, проводник и попапы. Поле `content` (1,3 МБ, тексты всех
+    карточек) нужно только полнотекстовому поиску. После `quartz build` тексты
+    уезжают в `static/searchContent.json` (`{slug: content}`), его читает патч
+    `_patch_search_texts`, когда поиск открыли; лёгкий индекс без них — 1,15 МБ
+    / 112 КБ gzip — остаётся на месте `contentIndex.json`. `filePath` не трогаем:
+    по нему `FileTrieNode` в проводнике строит дерево папок.
+    Идемпотентно: повторный вызов на уже разделённом файле ничего не меняет.
+    Возвращает число карточек, у которых текст вынесен.
+    """
+    index_path = dep / "static" / CONTENT_INDEX_NAME
+    if not index_path.exists():
+        print(f"  индекс: нет static/{CONTENT_INDEX_NAME} — деление пропущено")
+        return 0
+    try:
+        data = json.loads(index_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as err:
+        print(f"  индекс: {CONTENT_INDEX_NAME} не разобран — деление пропущено:", err)
+        return 0
+    if not isinstance(data, dict) or not data:
+        print(f"  индекс: {CONTENT_INDEX_NAME} пуст — деление пропущено")
+        return 0
+    texts: dict[str, str] = {}
+    for slug, item in data.items():
+        if not isinstance(item, dict):
+            continue
+        content = item.pop("content", None)
+        if isinstance(content, str):
+            texts[slug] = content
+    texts_path = dep / "static" / SEARCH_CONTENT_NAME
+    if not texts and texts_path.exists():
+        # файл уже разделён раньше — вторым проходом не затираем тексты
+        return 0
+    index_path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")),
+                          encoding="utf-8")
+    texts_path.write_text(json.dumps(texts, ensure_ascii=False, separators=(",", ":")),
+                          encoding="utf-8")
+    print(f"  индекс: тексты {len(texts)} карточек → static/{SEARCH_CONTENT_NAME}, "
+          f"static/{CONTENT_INDEX_NAME} {index_path.stat().st_size // 1024} КБ")
+    return len(texts)
 
 
 def _version_assets(dep: Path) -> int:
@@ -258,6 +692,12 @@ def _version_assets(dep: Path) -> int:
     `<meta name="tmb-build" content="…">`: открытая вкладка Quartz-SPA держит
     старый postscript.js при переходах, и наш `build-guard.ts` по этой мете
     перезагружает её, когда хеш не совпал со скриптом в памяти.
+
+    Туда же версионируется `static/contentIndex.json`: он лежит в инлайновом
+    `fetch(...)` и без `?v=` держится в кеше (GitHub Pages отдаёт его с
+    `max-age=600`) — после пересборки страница могла получить новый HTML со
+    старым индексом. Его содержимое входит в хеш сборки, поэтому новый каталог
+    даёт новый `?v=` и стилям, и скриптам.
     Возвращает число страниц.
     """
     import hashlib
@@ -267,6 +707,9 @@ def _version_assets(dep: Path) -> int:
         path = dep / name
         if path.exists():
             hashes.append(hashlib.md5(path.read_bytes()).hexdigest())
+    index_path = dep / "static" / CONTENT_INDEX_NAME
+    if index_path.exists():
+        hashes.append(hashlib.md5(index_path.read_bytes()).hexdigest())
     build_id = hashlib.md5("".join(hashes).encode()).hexdigest()[:8] if hashes else ""
     if not build_id:
         return 0
@@ -274,6 +717,7 @@ def _version_assets(dep: Path) -> int:
     for html in dep.rglob("*.html"):
         text = html.read_text(encoding="utf-8")
         new = ASSET_VER_RE.sub(lambda m: f'{m.group(1)}="{m.group(2)}{m.group(3)}?v={build_id}"', text)
+        new = CONTENT_INDEX_URL_RE.sub(lambda m: f"{m.group(1)}?v={build_id}", new)
         meta = f'<meta name="tmb-build" content="{build_id}">'
         if BUILD_META_RE.search(new):
             new = BUILD_META_RE.sub(meta, new, count=1)

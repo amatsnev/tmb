@@ -1,5 +1,7 @@
 import { PageLayout, SharedLayout } from "./quartz/cfg"
 import * as Component from "./quartz/components"
+import { QuartzComponentProps } from "./quartz/components/types"
+import { simplifySlug } from "./quartz/util/path"
 import Infobox from "./quartz/tmb/Infobox"
 import Map from "./quartz/tmb/Map"
 import CityMap from "./quartz/tmb/CityMap"
@@ -10,6 +12,37 @@ import Home from "./quartz/tmb/Home"
 // На главной свой заголовок и обложка (Home): штатные заголовок статьи,
 // хлебные крошки и строка «дата · время чтения» там не нужны.
 const notIndex = (page: { fileData: { slug?: string } }) => page.fileData.slug !== "index"
+
+// Граф связей рисуется глубиной 1 — текущая страница и её соседи. На «хабах»
+// окрестность разрастается до почти всей вики: «Каталог» ссылается на 1385
+// карточек из 1399 (1388 узлов, pixi.js кладёт секунды на их подписи),
+// «Викификатор» — 1154, списки — 500+, крупные улицы — 100–160. Поэтому граф
+// показываем только там, где степень страницы (исходящие + входящие ссылки) не
+// больше порога. Выше 60 — 18 страниц из 1399; у 1359 карточек окрестность 3–10.
+const GRAPH_MAX_DEGREE = 60
+
+// (обычный объект, а не Map: имя Map в этом файле занято компонентом Map из tmb/)
+let backlinkCounts: Record<string, number> | null = null
+function backlinksOf(allFiles: QuartzComponentProps["allFiles"]): Record<string, number> {
+  if (!backlinkCounts) {
+    const counts: Record<string, number> = Object.create(null)
+    for (const file of allFiles) {
+      for (const link of file.links ?? []) {
+        counts[link] = (counts[link] ?? 0) + 1
+      }
+    }
+    backlinkCounts = counts
+  }
+  return backlinkCounts
+}
+
+const graphFits = ({ fileData, allFiles }: QuartzComponentProps): boolean => {
+  const slug = fileData.slug
+  if (!slug) return false
+  const out = fileData.links?.length ?? 0
+  const back = backlinksOf(allFiles)[simplifySlug(slug)] ?? 0
+  return out + back <= GRAPH_MAX_DEGREE
+}
 
 // components shared across all pages
 export const sharedPageComponents: SharedLayout = {
@@ -71,7 +104,10 @@ export const defaultContentPageLayout: PageLayout = {
     Component.DesktopOnly(Map()),
     Component.DesktopOnly(Component.TableOfContents()),
     Component.Backlinks(),
-    Component.Graph(),
+    Component.ConditionalRender({
+      component: Component.Graph({ localGraph: { showTags: false } }),
+      condition: graphFits,
+    }),
   ],
 }
 

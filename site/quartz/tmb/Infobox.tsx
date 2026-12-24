@@ -2,6 +2,7 @@ import { QuartzComponent, QuartzComponentConstructor, QuartzComponentProps } fro
 import { resolveRelative } from "../util/path"
 import { classNames } from "../util/lang"
 import style from "./infobox.scss"
+import script from "./infobox.inline"
 
 type Fm = Record<string, unknown>
 
@@ -111,6 +112,25 @@ const HIDDEN = new Set([
   "слаг", "aliases", "фотокарта", "карта_зданий",
   // показаны одной строкой внутри «Статус»
   "причина_утраты", "утрачено_год",
+])
+
+// Служебные данные карточки: реестровый номер и категория охраны, ссылки на
+// смежные базы и атрибуция снимка. На телефоне инфобокс стоит под заголовком
+// во всю ширину, и эти строки занимают пол-экрана над текстом, поэтому в
+// мобильной копии они сворачиваются под «Данные (N)» (см. infobox.inline.ts).
+const MOBILE_FOLD = new Set([
+  "окн",
+  "категория_охраны",
+  "охрана_текстом",
+  "улицы",
+  "координаты",
+  "wikidata",
+  "wikipedia",
+  "commons",
+  "аудиогид",
+  "лицензия",
+  "автор_фото",
+  "дата_съёмки",
 ])
 
 const ORDER: Record<string, string[]> = {
@@ -318,20 +338,37 @@ const Infobox: QuartzComponent = (props: QuartzComponentProps) => {
   }
   if (keys.length === 0) return null
 
+  const row = (k: string) => (
+    <div class="tmb-infobox-row" key={k}>
+      <div class="tmb-infobox-label">{LABELS[k] ?? k.replace(/_/g, " ")}</div>
+      <div class="tmb-infobox-value">{renderField(k, fm[k], slug, lookup, fm)}</div>
+    </div>
+  )
+
+  // Мобильная копия (MobileOnly) сворачивает служебные строки; одна строка
+  // отдельной кнопки не стоит — показываем её как обычно.
+  const folded = displayClass === "mobile-only" ? keys.filter((k) => MOBILE_FOLD.has(k)) : []
+  const fold = folded.length >= 2
+  const shownKeys = fold ? keys.filter((k) => !MOBILE_FOLD.has(k)) : keys
+
   return (
     <aside class={classNames(displayClass, "tmb-infobox")} aria-label="Карточка">
       <div class="tmb-infobox-type">{TYPE_LABEL[ctype] ?? ctype}</div>
-      {keys.map((k) => (
-        <div class="tmb-infobox-row" key={k}>
-          <div class="tmb-infobox-label">{LABELS[k] ?? k.replace(/_/g, " ")}</div>
-          <div class="tmb-infobox-value">{renderField(k, fm[k], slug, lookup, fm)}</div>
-        </div>
-      ))}
+      {shownKeys.map((k) => row(k))}
+      {fold && (
+        <details class="tmb-infobox-data">
+          <summary class="tmb-infobox-summary">
+            Данные <span class="tmb-infobox-count">{folded.length}</span>
+          </summary>
+          {folded.map((k) => row(k))}
+        </details>
+      )}
     </aside>
   )
 }
 
 Infobox.css = style
+Infobox.afterDOMLoaded = script
 
 export { Infobox }
 export default (() => Infobox) satisfies QuartzComponentConstructor

@@ -2,6 +2,7 @@ import { QuartzConfig } from "./quartz/cfg"
 import * as Plugin from "./quartz/plugins"
 import { TmbReferences } from "./quartz/tmb/plugins/references"
 import { TmbRelativeAssets } from "./quartz/tmb/plugins/relativeAssets"
+import { TmbMetrika } from "./quartz/tmb/plugins/metrika"
 
 /**
  * Quartz 4 Configuration
@@ -14,9 +15,10 @@ const config: QuartzConfig = {
     pageTitleSuffix: "",
     enableSPA: true,
     enablePopovers: true,
-    analytics: {
-      provider: "plausible",
-    },
+    // Штатные провайдеры Quartz (plausible и прочие) не подключены: посетителей
+    // считает «Яндекс.Метрика» — свой плагин TmbMetrika (номер счётчика в
+    // site/quartz/tmb/plugins/metrika.ts).
+    analytics: null,
     locale: "ru-RU",
     baseUrl: "192.168.155.31",
     ignorePatterns: ["private", "templates", ".obsidian", "raw", "node_modules"],
@@ -25,9 +27,12 @@ const config: QuartzConfig = {
       fontOrigin: "googleFonts",
       cdnCaching: true,
       typography: {
-        header: "Schibsted Grotesk",
-        body: "Source Sans Pro",
-        code: "IBM Plex Mono",
+        // Только те начертания, что реально используются: было три семейства
+        // с курсивом (42 файла woff2 и блокирующий CSS с fonts.googleapis.com),
+        // стало — без курсивов и лишних весов.
+        header: { name: "Schibsted Grotesk", weights: [400, 700] },
+        body: { name: "Source Sans Pro", weights: [400, 600], includeItalic: false },
+        code: { name: "IBM Plex Mono", weights: [400] },
       },
       colors: {
         lightMode: {
@@ -68,14 +73,21 @@ const config: QuartzConfig = {
         },
         keepBackground: false,
       }),
-      Plugin.ObsidianFlavoredMarkdown({ enableInHtmlEmbed: false }),
+      // mermaid выключен: в данные/ нет ни одного блока ```mermaid, а его скрипт
+      // (5,5 КБ инлайном) и preconnect на cdnjs грузились на каждой странице.
+      // Появились диаграммы — верните `mermaid: true`.
+      Plugin.ObsidianFlavoredMarkdown({ enableInHtmlEmbed: false, mermaid: false }),
       Plugin.GitHubFlavoredMarkdown(),
       Plugin.TableOfContents(),
       Plugin.CrawlLinks({ markdownLinkResolution: "shortest" }),
       TmbRelativeAssets(),
       Plugin.Description(),
-      Plugin.Latex({ renderEngine: "katex" }),
+      // LaTeX (KaTeX) не подключён: в данные/ нет ни одной формулы (`$…$`, `\(`,
+      // `\begin{`), а его CSS с jsdelivr (23 КБ) и copy-tex.min.js — два
+      // блокирующих внешних запроса на каждой странице. Понадобятся формулы —
+      // верните строку: Plugin.Latex({ renderEngine: "katex" }).
       TmbReferences(),
+      TmbMetrika(),
     ],
     filters: [Plugin.RemoveDrafts()],
     emitters: [

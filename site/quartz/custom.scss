@@ -46,6 +46,30 @@ article li img {
   }
 }
 
+// Граф связей: пока его не запросили кнопкой, в блоке вместо холста pixi —
+// кнопка «Показать граф связей» (её ставит патч `_patch_graph_lazy` в
+// tools/tmb_site.py; сам блок .graph-outer из Quartz — 250px высотой).
+.graph-outer > .graph-container > .tmb-graph-show {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 248px;
+  margin: 0;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--secondary);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.graph-outer > .graph-container > .tmb-graph-show:hover {
+  background: var(--highlight);
+}
+
 // Наши компоненты — <aside>/<div>, а .desktop-only/.mobile-only из Quartz ставят
 // display: initial (для них это inline), из-за чего инфобокс и карта теряют
 // блочную вёрстку. Возвращаем block и прячем ненужную копию.

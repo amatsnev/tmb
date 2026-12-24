@@ -36,6 +36,46 @@
   overflow-wrap: anywhere;
 }
 
+// Мобильная карточка: служебные строки (ОКН, ссылки, атрибуция снимка)
+// свёрнуты под «Данные (N)». На телефоне карточка идёт под заголовком во всю
+// ширину, и развёрнутая она занимает пол-экрана над текстом статьи.
+.tmb-infobox-data {
+  border-top: 1px solid var(--lightgray);
+
+  & > summary {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.36rem 0 0.3rem;
+    color: var(--secondary);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    &::after {
+      content: "▾";
+      margin-left: auto;
+      font-size: 0.7rem;
+      transition: transform 0.12s ease;
+    }
+  }
+
+  &[open] > summary::after {
+    transform: rotate(180deg);
+  }
+}
+
+.tmb-infobox-count {
+  color: var(--gray);
+  font-weight: 400;
+}
+
 // Статус сохранности: значок вместо обычной строки.
 .tmb-status {
   display: inline-block;

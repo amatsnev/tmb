@@ -87,6 +87,39 @@ function initOsmMap(node: HTMLElement, canvas: HTMLElement, lat: number, lon: nu
     })
 }
 
+// Мини-карта инициализируется, когда её блок подъезжает к экрану: загрузка
+// JavaScript API Яндекса — это сотни килобайт скрипта и десяток мегабайт
+// памяти, а на телефоне карта стоит под статьёй (в правой колонке, которая
+// уезжает вниз). Без этого API грузился впустую на каждой из 528 карточек.
+const MAPS_NEAR_MARGIN = "300px 0px"
+
+let mapsObserver: IntersectionObserver | null = null
+const mapStarters = new WeakMap<Element, () => void>()
+
+function whenMapNear(node: HTMLElement, start: () => void): void {
+  if (typeof IntersectionObserver === "undefined") {
+    start()
+    return
+  }
+  if (!mapsObserver) {
+    mapsObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue
+          mapsObserver?.unobserve(entry.target)
+          const run = mapStarters.get(entry.target)
+          mapStarters.delete(entry.target)
+          run?.()
+        }
+      },
+      { rootMargin: MAPS_NEAR_MARGIN },
+    )
+  }
+  mapStarters.set(node, start)
+  mapsObserver.observe(node)
+  window.addCleanup?.(() => mapsObserver?.unobserve(node))
+}
+
 function initMaps() {
   fixCityMapLinks()
   const nodes = document.querySelectorAll<HTMLElement>(".tmb-map")
@@ -102,11 +135,14 @@ function initMaps() {
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue
     const canvas = node.querySelector<HTMLElement>(".tmb-map-canvas")
     if (!canvas) continue
-    if (MAP_PROVIDER === "yandex") {
-      initYandexMap(node, canvas, lat, lon)
-    } else {
-      initOsmMap(node, canvas, lat, lon)
-    }
+    whenMapNear(node, () => {
+      if (canvasGone(node, canvas)) return
+      if (MAP_PROVIDER === "yandex") {
+        initYandexMap(node, canvas, lat, lon)
+      } else {
+        initOsmMap(node, canvas, lat, lon)
+      }
+    })
   }
 }
 

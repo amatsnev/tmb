@@ -14,7 +14,12 @@ export function escapeHtml(text: string): string {
 
 export async function loadIndex(assets: string): Promise<Record<string, any>> {
   try {
-    const resp = await fetch(absUrl(assets + "../contentIndex.json"), { cache: "force-cache" })
+    // версия сборки (?v=) — та же, что у contentIndex.json в HTML: иначе карта
+    // какое-то время читала бы индекс из кеша (GitHub Pages: max-age=600)
+    const build =
+      document.querySelector('meta[name="tmb-build"]')?.getAttribute("content") || ""
+    const url = absUrl(assets + "../contentIndex.json") + (build ? `?v=${build}` : "")
+    const resp = await fetch(url, { cache: "force-cache" })
     if (!resp.ok) return {}
     return await resp.json()
   } catch (err) {

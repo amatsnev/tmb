@@ -582,6 +582,85 @@ def import_wikipedia_lead(args) -> int:
     return 0
 
 
+# --- фото из статей Википедии --------------------------------------------
+
+def wiki_free_image(props: dict) -> str:
+    """Имя файла свободного фото статьи из `pageprops` (`page_image_free`), иначе «».
+
+    `page_image` без `page_image_free` — файл несвободный (добросовестное
+    использование), по SCHEMA «нет лицензии — нет файла» его не берём.
+    """
+    return str(props.get("page_image_free") or "").strip().replace("_", " ")
+
+
+def import_wikipedia_photos(args) -> int:
+    """Фото лида статьи Википедии → поле `фото_файл` карточек с полем `wikipedia`.
+
+    Берём только свободные файлы: Википедия отдаёт их в `page_image_free`, а
+    несвободные (добросовестное использование) — в `page_image`; по правилу
+    «нет лицензии — нет файла» (SCHEMA.md) такие не берём. Ссылку, лицензию и
+    автора потом дописывает `tmb import commons`.
+    """
+    import hashlib
+
+    todo = [c for c in st.iter_cards()
+            if c.front.get("wikipedia") and not str(c.front.get("фото_файл") or "").strip()]
+    if not todo:
+        print("wikipedia-photos: нечего делать (у всех карточек с полем wikipedia есть фото_файл)")
+        return 0
+    titles = sorted({str(c.front["wikipedia"]) for c in todo})
+    print(f"wikipedia-photos: карточек {len(todo)}, уникальных статей {len(titles)}")
+    found: dict[str, str] = {}
+    missing = disambig = unfree = nofree = 0
+    for start in range(0, len(titles), 20):
+        batch = titles[start:start + 20]
+        key = hashlib.md5("|".join(batch).encode("utf-8")).hexdigest()[:10]
+        data = urllib.parse.urlencode({
+            "action": "query", "format": "json", "prop": "pageprops",
+            "ppprop": "page_image|page_image_free|disambiguation",
+            "redirects": 1, "titles": "|".join(batch),
+        }).encode("utf-8")
+        payload = fetch_json(RUWIKI_API, f"wikipedia-photos/{key}.json", data=data,
+                             headers={"Content-Type": "application/x-www-form-urlencoded"},
+                             pause=0.5)
+        mapping = _resolve_redirect_map(payload, batch)
+        by_title = {page.get("title"): page
+                    for page in payload.get("query", {}).get("pages", {}).values()}
+        for title in batch:
+            page = by_title.get(mapping.get(title, title))
+            if page is None or "missing" in page:
+                missing += 1
+                continue
+            props = page.get("pageprops") or {}
+            if "disambiguation" in props:
+                disambig += 1
+                continue
+            free = wiki_free_image(props)
+            if not free:
+                if props.get("page_image"):
+                    unfree += 1
+                else:
+                    nofree += 1
+                continue
+            found[title] = free
+        print(f"  пакет {start // 20 + 1}/{(len(titles) + 19) // 20}: фото {len(found)}", flush=True)
+
+    written = 0
+    for card in todo:
+        name = found.get(str(card.front["wikipedia"]))
+        if not name:
+            continue
+        _, status = st.write_card(card.folder, card.title, {"фото_файл": name},
+                                  merge=True, protect_body=True)
+        if status != "без изменений":
+            written += 1
+    print(f"wikipedia-photos: записано фото_файл {written} (нет фото {nofree}, "
+          f"несвободных {unfree}, нет статьи {missing}, дизамбиг {disambig})")
+    if written:
+        print("дальше: tmb import commons — ссылка, лицензия и автор фото")
+    return 0
+
+
 # --- персоны из статей Википедии ----------------------------------------
 
 # Статьи Русской Википедии о тамбовских предпринимателях — в основном купцы
@@ -1231,6 +1310,8 @@ def cli(rest: list[str]) -> int:
         ("commons", import_commons, "фото и лицензии из Викисклада"),
         ("wikipedia", import_wikipedia, "обзорные статьи Википедии"),
         ("wikipedia-lead", import_wikipedia_lead, "лиды статей Википедии в карточки"),
+        ("wikipedia-photos", import_wikipedia_photos,
+         "фото лидов статей Википедии (свободные) в поле фото_файл"),
         ("wikipedia-persons", import_wikipedia_persons,
          "персоны-предприниматели из статей Википедии"),
         ("building-persons", import_building_persons,

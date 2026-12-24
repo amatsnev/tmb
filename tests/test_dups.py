@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 
 import tmb  # noqa: E402
+from tmb_store import Card  # noqa: E402
 
 
 def brute_force(cores: set[str], cutoff: float) -> set[frozenset[str]]:
@@ -83,6 +84,40 @@ class SimilarCoresTest(unittest.TestCase):
     def test_identical_strings_are_not_pairs(self):
         # Same core is deduplicated by the set; a core never pairs with itself.
         self.assertEqual(tmb._similar_cores({"жилой дом"}, 0.8), set())
+
+
+def _card(title: str, coords, ctype: str = "здание") -> Card:
+    return Card(path=Path("/tmp/данные/здания") / f"{title}.md",
+                front={"type": ctype, "координаты": coords}, body="")
+
+
+class DistanceTest(unittest.TestCase):
+    def test_zero_and_one_degree(self):
+        self.assertEqual(tmb._distance_m((52.7, 41.45), (52.7, 41.45)), 0.0)
+        # один градус широты — около 111 км
+        self.assertAlmostEqual(tmb._distance_m((52.0, 41.0), (53.0, 41.0)), 111195, delta=200)
+
+
+class NearPairsTest(unittest.TestCase):
+    def test_finds_close_pairs_sorted_by_distance(self):
+        cards = [
+            _card("А", [52.7000, 41.4500]),
+            _card("Б", [52.7000, 41.4500]),       # та же точка
+            _card("В", [52.7001, 41.4500]),       # ~11 м
+            _card("Далеко", [52.75, 41.45]),      # далеко
+        ]
+        pairs = tmb._near_pairs(cards, 25)
+        self.assertEqual([(round(d), a.title, b.title) for d, a, b in pairs],
+                         [(0, "А", "Б"), (11, "А", "В"), (11, "Б", "В")])
+
+    def test_skips_other_classes_and_cards_without_points(self):
+        cards = [
+            _card("Дом", [52.7, 41.45]),
+            _card("Улица", [52.7, 41.45], ctype="улица"),
+            Card(path=Path("/tmp/данные/здания/Без точки.md"),
+                 front={"type": "здание"}, body=""),
+        ]
+        self.assertEqual(tmb._near_pairs(cards, 50), [])
 
 
 if __name__ == "__main__":
