@@ -231,6 +231,26 @@ class VendorPatchesTest(unittest.TestCase):
             self.assertTrue(tmb_site._patch_popover_delegate(path))
             self.assertEqual(path.read_text(encoding="utf-8"), once)
 
+    def test_popover_patch_upgrades_v1_delegation(self):
+        """Прошлый патч (v1) в /opt/quartz тоже должен получать фикс."""
+        tmb_site = self._site()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "popover.inline.ts"
+            path.write_text(tmb_site.POPOVER_DELEGATE_V1 + "\n", encoding="utf-8")
+            self.assertTrue(tmb_site._patch_popover_delegate(path))
+            once = path.read_text(encoding="utf-8")
+            self.assertIn(tmb_site.POPOVER_MARK, once)
+            self.assertNotIn("if (activeAnchor === link) clearActivePopover()", once)
+            self.assertTrue(tmb_site._patch_popover_delegate(path))
+            self.assertEqual(path.read_text(encoding="utf-8"), once)
+
+    def test_popover_mark_is_in_text_for_idempotency(self):
+        """Маркер ищется в тексте файла: после патча повторный sync не ругается."""
+        tmb_site = self._site()
+        self.assertIn(tmb_site.POPOVER_MARK, tmb_site.POPOVER_NEW)
+        self.assertNotIn(tmb_site.POPOVER_MARK, tmb_site.POPOVER_OLD)
+        self.assertNotIn(tmb_site.POPOVER_MARK, tmb_site.POPOVER_DELEGATE_V1)
+
     def test_popover_patch_warns_when_template_missing(self):
         tmb_site = self._site()
         with tempfile.TemporaryDirectory() as tmp:

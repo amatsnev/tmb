@@ -295,8 +295,18 @@ def _patch_search_texts(path: Path | None = None) -> bool:
 # (`mouseenter`/`mouseleave`) на КАЖДУЮ `a.internal` — на «Каталоге» это 1431
 # ссылка и 2882 слушателя. Заменяем на два слушателя документа: `closest("a.internal")`
 # ищет ссылку под курсором.
+#
+# Версия 2: класс `active-popover` снимается по факту ухода курсора со ссылки
+# или с попапа, а не по сверке с `activeAnchor`. `showPopover()` перед показом
+# сам зовёт `clearActivePopover()`, который обнуляет `activeAnchor`, поэтому
+# условие `activeAnchor === link` не выполнялось никогда и попап залипал на
+# экране до наведения на следующую ссылку (замер: курсор уведён на боковую
+# колонку, а `.popover.active-popover` виден и через 2,5 с). Заодно ссылки
+# внутри попапа (в «Каталог — Персоны» их 539) больше не открывают свой попап:
+# до делегирования содержимое попапа создавалось после `nav` и слушателей не
+# получало.
 
-POPOVER_MARK = "popoverHandlersAttached"
+POPOVER_MARK = "tmb-popover-v2"
 POPOVER_OLD = """document.addEventListener("nav", () => {
   const links = [...document.querySelectorAll("a.internal")] as HTMLAnchorElement[]
   for (const link of links) {
@@ -308,7 +318,7 @@ POPOVER_OLD = """document.addEventListener("nav", () => {
     })
   }
 })"""
-POPOVER_NEW = """// tmb: попапы через делегирование — два слушателя документа вместо пары на
+POPOVER_DELEGATE_V1 = """// tmb: попапы через делегирование — два слушателя документа вместо пары на
 // каждую внутреннюю ссылку (на «Каталоге» их 1431)
 let popoverHandlersAttached = false
 document.addEventListener("nav", () => {
@@ -327,10 +337,46 @@ document.addEventListener("nav", () => {
     if (activeAnchor === link) clearActivePopover()
   })
 })"""
+POPOVER_NEW = """// tmb-popover-v2
+// tmb: попапы через делегирование — два слушателя документа вместо пары на
+// каждую внутреннюю ссылку (на «Каталоге» их 1431).
+// v2: active-popover снимается по уходу курсора со ссылки или с попапа и не
+// сверяется с activeAnchor: showPopover() его обнуляет, и попап залипал.
+let popoverHandlersAttached = false
+document.addEventListener("nav", () => {
+  if (popoverHandlersAttached) return
+  popoverHandlersAttached = true
+  const asElement = (node: EventTarget | null): Element | null =>
+    node instanceof Element ? node : ((node as Node | null)?.parentElement ?? null)
+  document.addEventListener("mouseover", (ev) => {
+    const link = asElement(ev.target)?.closest("a.internal") as HTMLAnchorElement | null
+    if (!link || link === activeAnchor || link.dataset.noPopover === "true") return
+    // ссылки внутри попапа свой попап не открывают: до делегирования содержимое
+    // попапа создавалось после nav и слушателей не получало
+    if (link.closest(".popover")) return
+    void mouseEnterHandler.call(link, ev)
+  })
+  document.addEventListener("mouseout", (ev) => {
+    const from = asElement(ev.target)
+    if (!from) return
+    const leftLink = from.closest("a.internal")
+    const leftPopover = from.closest(".popover")
+    if (!leftLink && !leftPopover) return
+    const to = asElement(ev.relatedTarget)
+    if (to && (leftLink?.contains(to) || leftPopover?.contains(to))) return
+    // курсор ушёл внутрь попапа — он остаётся виден, пока курсор на нём
+    if (to?.closest(".popover")) return
+    clearActivePopover()
+  })
+})"""
 
 
 def _patch_popover_delegate(path: Path | None = None) -> bool:
-    """Попапы: слушатели на document вместо пары на каждую `a.internal`."""
+    """Попапы: слушатели на document вместо пары на каждую `a.internal`.
+
+    Понимает и вендорский блок, и прошлую версию патча (v1) — иначе фикс не
+    доедет до уже пропатченного `/opt/quartz`.
+    """
     path = path or POPOVER_INLINE
     if not path.exists():
         print("  попапы: нет popover.inline.ts — патч делегирования пропущен")
@@ -338,12 +384,14 @@ def _patch_popover_delegate(path: Path | None = None) -> bool:
     text = path.read_text(encoding="utf-8")
     if POPOVER_MARK in text:
         return True
-    if POPOVER_OLD not in text:
-        print("  попапы: шаблон обработчика не найден (новая версия Quartz?) — патч пропущен")
-        return False
-    path.write_text(text.replace(POPOVER_OLD, POPOVER_NEW, 1), encoding="utf-8")
-    print("  попапы: mouseover/mouseout на document (2 слушателя вместо пары на каждую ссылку)")
-    return True
+    for old in (POPOVER_OLD, POPOVER_DELEGATE_V1):
+        if old in text:
+            path.write_text(text.replace(old, POPOVER_NEW, 1), encoding="utf-8")
+            print("  попапы: mouseover/mouseout на document; active-popover снимается "
+                  "по уходу курсора со ссылки или с попапа")
+            return True
+    print("  попапы: шаблон обработчика не найден (новая версия Quartz?) — патч пропущен")
+    return False
 
 
 # --- граф связей: по кнопке и сон цикла кадров --------------------------------
@@ -504,7 +552,9 @@ def cmd_sync(args=None) -> int:
       `_patch_search_encoder`      — токенизатор поиска: «модерн» находит «Модерн»;
       `_patch_search_lazy_index`   — FlexSearch строится при первом открытии поиска;
       `_patch_search_texts`        — тексты карточек из static/searchContent.json;
-      `_patch_popover_delegate`    — попапы через mouseover/mouseout на document;
+      `_patch_popover_delegate`    — попапы через mouseover/mouseout на document,
+                                     `active-popover` снимается по уходу курсора
+                                     со ссылки или с попапа;
       `_patch_graph_lazy`          — граф по кнопке «Показать граф», цикл кадров спит.
     """
     if not (QUARTZ_DIR / "package.json").exists():
