@@ -406,6 +406,8 @@ class RootPageLinksTest(unittest.TestCase):
 
     def test_card_link_to_root_page_is_not_red(self):
         card = self.workspace / "данные" / "термины" / "Тестовая сноска.md"
+        # папка `термины/` пустая и в git её нет — в чистом клоне создаём сами
+        card.parent.mkdir(parents=True, exist_ok=True)
         card.write_text("---\ntype: термин\nid: W-9998\n---\n\nСм. [[О проекте]].\n",
                         encoding="utf-8")
         result = run_cli(self.workspace, "links")
