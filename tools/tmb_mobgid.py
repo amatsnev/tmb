@@ -21,14 +21,12 @@
   tmb mobgid --fetch             — перекачать страницу заново
   tmb mobgid --apply             — записать ссылки в поле `аудиогид` карточек
   tmb mobgid --apply --dry-run   — показать, что было бы записано
-  tmb mobgid --audio             — звук к себе: WAV → m4a в site/static/tmb/audio/
 """
 from __future__ import annotations
 
 import argparse
 import json
 import re
-import subprocess
 import sys
 import urllib.parse
 import urllib.request
@@ -339,108 +337,6 @@ def apply(links_by_card: dict[str, list[str]], cards: list[st.Card],
     return changed
 
 
-# --- звук к себе: WAV администрации → m4a в статике сайта -----------------
-
-AUDIO_DIR = st.ROOT / "site" / "static" / "tmb" / "audio"
-AUDIO_URL = "/static/tmb/audio"
-WAV_DIR = CACHE / "wav"
-# Речь: моно 24 кГц, AAC 32 кбит/с — две минуты около 0,5 МБ вместо 20 МБ WAV.
-AUDIO_OPTS = ("-ac", "1", "-ar", "24000", "-c:a", "aac", "-b:a", "32k",
-              "-movflags", "+faststart")
-
-
-def audio_name(gid: int) -> str:
-    """Имя файла звука объекта на сайте (код — тот же, что на табличке)."""
-    return f"gid-{gid}.m4a"
-
-
-def audio_url(gid: int) -> str:
-    return f"{AUDIO_URL}/{audio_name(gid)}"
-
-
-def clock(seconds: float) -> str:
-    """1:57 — длительность для подписи."""
-    total = int(round(seconds))
-    return f"{total // 60}:{total % 60:02d}"
-
-
-def mp4_seconds(path: Path) -> float:
-    """Длительность m4a по блоку `mvhd` — без ffprobe (в CI его может не быть)."""
-    blob = path.read_bytes()
-    at = blob.find(b"mvhd")
-    if at < 0:
-        return 0.0
-    body = blob[at + 4:]
-    if body[0] == 1:  # mvhd версии 1: времена по 8 байт
-        timescale = int.from_bytes(body[20:24], "big")
-        duration = int.from_bytes(body[24:32], "big")
-    else:
-        timescale = int.from_bytes(body[12:16], "big")
-        duration = int.from_bytes(body[16:20], "big")
-    return duration / timescale if timescale else 0.0
-
-
-def _wav(row: dict, refresh: bool = False) -> Path:
-    """WAV объекта в кэше (raw/импорт/мобильный-гид/wav/) — исходник для m4a."""
-    WAV_DIR.mkdir(parents=True, exist_ok=True)
-    path = WAV_DIR / f"gid-{row['gid']}.wav"
-    if path.exists() and not refresh:
-        return path
-    req = urllib.request.Request(row["wav"], headers=UA)
-    with urllib.request.urlopen(req, timeout=300) as resp:
-        data = resp.read()
-    if not data.startswith(b"RIFF"):
-        raise RuntimeError(f"GID_{row['gid']}: по ссылке не WAV — {row['wav']}")
-    path.write_bytes(data)
-    return path
-
-
-def _encode(wav: Path, out: Path) -> None:
-    out.parent.mkdir(parents=True, exist_ok=True)
-    proc = subprocess.run(
-        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(wav),
-         *AUDIO_OPTS, str(out)], capture_output=True, text=True)
-    if proc.returncode != 0 or not out.exists():
-        raise RuntimeError(f"ffmpeg: {wav.name} → {out.name}: "
-                           f"{proc.stderr.strip()[:200]}")
-
-
-def audio(rows: list[dict], force: bool = False, dry_run: bool = False,
-          quiet: bool = False) -> list[dict]:
-    """Звук объекта у себя: скачать WAV и перекодировать в m4a статики сайта.
-
-    Своя копия нужна мобильному: WAV администрации весит 12–36 МБ (все 47 — 1,05 ГБ),
-    а m4a — 0,3–0,9 МБ на объект. Исходники лежат в raw/импорт/мобильный-гид/wav/
-    (вне git), готовое — site/static/tmb/audio/gid-<код>.m4a.
-    """
-    AUDIO_DIR.mkdir(parents=True, exist_ok=True)
-    meta: list[dict] = []
-    for row in rows:
-        out = AUDIO_DIR / audio_name(row["gid"])
-        seconds = mp4_seconds(out) if out.exists() else 0.0
-        need = force or not out.exists() or seconds <= 0
-        if need and dry_run:
-            meta.append({"gid": row["gid"], "url": audio_url(row["gid"]), "seconds": 0.0})
-            if not quiet:
-                print(f"  GID_{row['gid']:>2}   —        —  звука нет")
-            continue
-        if need:
-            _encode(_wav(row), out)
-            seconds = mp4_seconds(out)
-        item = {"gid": row["gid"], "url": audio_url(row["gid"]),
-                "seconds": round(seconds, 1), "bytes": out.stat().st_size}
-        meta.append(item)
-        if not quiet:
-            print(f"  GID_{row['gid']:>2} {clock(seconds):>5} "
-                  f"{item['bytes'] // 1024:>6} КБ  {row['name']}")
-    if meta:
-        total = sum(m["seconds"] for m in meta)
-        size = sum(m.get("bytes", 0) for m in meta)
-        if not quiet:
-            print(f"  всего: {len(meta)} объектов, {clock(total)}, {size // 1024} КБ")
-    return meta
-
-
 # --- страница «Мобильный гид» --------------------------------------------
 
 GUIDE_PAGE = "Мобильный гид"
@@ -455,10 +351,11 @@ def guide_code(url: str) -> int | None:
 
 
 def guide_entries(cards: list[st.Card] | None = None) -> list[dict]:
-    """Объекты-гид: карточка, код с таблички, звук, координаты, фото.
+    """Объекты-гид: карточка, код с таблички, ссылка на WAV, координаты, фото.
 
     Порядок — по коду объекта (так они пронумерованы у администрации).
-    Длительность — из самого m4a (файл лежит в site/static/tmb/audio/).
+    Звук не копируем: `wav` — прямая ссылка на файл администрации, её и играет
+    плеер на странице.
     """
     import tmb_buildings
 
@@ -477,7 +374,6 @@ def guide_entries(cards: list[st.Card] | None = None) -> list[dict]:
                 "gid": code,
                 "title": card.title,
                 "addr": str(card.front.get("адрес") or "").strip(),
-                "audio": audio_url(code),
                 "wav": url,
             }
             coords = tmb_buildings._coords(card.front.get("координаты"))
@@ -487,9 +383,6 @@ def guide_entries(cards: list[st.Card] | None = None) -> list[dict]:
             thumb = tmb_buildings._thumb_url(own, card.front)
             if thumb:
                 entry["thumb"] = thumb
-            out = AUDIO_DIR / audio_name(code)
-            if out.exists():
-                entry["seconds"] = round(mp4_seconds(out), 1)
             items.append(entry)
     items.sort(key=lambda e: e["gid"])
     return items
@@ -509,42 +402,34 @@ def build_guide(dry_run: bool = False) -> int:
         return 0
     GUIDE_JSON.parent.mkdir(parents=True, exist_ok=True)
     GUIDE_JSON.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-    with_sound = sum(1 for i in items if i.get("seconds"))
     with_coords = sum(1 for i in items if i.get("lat") is not None)
-    total = sum(i.get("seconds", 0) for i in items)
-    print(f"guide.json: объектов {len(items)} (со звуком {with_sound}, "
-          f"с координатами {with_coords}, звука {clock(total)}) → "
+    print(f"guide.json: объектов {len(items)} (с координатами {with_coords}) → "
           f"{GUIDE_JSON.relative_to(st.ROOT)}")
     return 0
 
 
 def render_guide(items: list[dict], orphan: list[dict]) -> str:
     """Текст страницы «Мобильный гид» (рисуется компонентом MobileGuide)."""
-    with_sound = sum(1 for i in items if i.get("seconds"))
     with_coords = sum(1 for i in items if i.get("lat") is not None)
-    total = sum(i.get("seconds", 0) for i in items)
-    size = sum((AUDIO_DIR / audio_name(i["gid"])).stat().st_size
-               for i in items if (AUDIO_DIR / audio_name(i["gid"])).exists())
     orphan_names = ", ".join(o.get("name", "") for o in orphan if o.get("name"))
     return (
         "Мобильный гид по историческому центру Тамбова: звуковые рассказы "
         "администрации города о 47 объектах — их слушают прямо здесь, на сайте, "
         "и смотрят на карте.\n\n"
-        "- **▶** у объекта — слушать (звук у нас: WAV администрации пережат в m4a, "
-        "файл грузится только по нажатию).\n"
+        "- **▶** у объекта — слушать, не уходя со страницы (плеер играет файл "
+        "администрации прямо в строке объекта).\n"
         "- **«Рядом со мной»** — спросить у телефона, где вы, и поднять список "
         "по расстоянию: ближайший объект окажется первым.\n"
         "- **«Слушать подряд»** — рассказы пойдут по кодам один за другим.\n\n"
-        f"Объектов в вики: **{len(items)}** — со звуком **{with_sound}** "
-        f"(всего {clock(total)}, {size // 1024} КБ), с координатами на карте "
+        f"Объектов в вики: **{len(items)}** — с координатами на карте "
         f"**{with_coords}**.\n\n"
         "Номера — коды с табличек «Мобильного гида» (они же в именах файлов "
         "администрации: `GID_46_Kommunalnaja_13.WAV`). Источник — "
         "[[Мобильный гид — Тамбов]]; список всех аудиогидов — [[Аудиогиды]].\n\n"
         + (f"Без карточки в вики пока остались: {orphan_names} — на странице "
            "администрации они есть.\n\n" if orphan_names else "")
-        + "Данные страницы — `site/static/tmb/guide.json` (пересобирает `tmb gen`), "
-        "звук — `site/static/tmb/audio/gid-<код>.m4a` (`tmb mobgid --audio`)."
+        + "Данные страницы — `site/static/tmb/guide.json` (пересобирает `tmb gen`); "
+        "звук — файлы `.WAV` с сайта администрации, своей копии у нас нет."
     )
 
 
@@ -575,17 +460,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--fetch", action="store_true", help="перекачать страницу заново")
     parser.add_argument("--apply", action="store_true", help="записать поле `аудиогид` в карточки")
     parser.add_argument("--dry-run", action="store_true", help="с --apply: показать без записи")
-    parser.add_argument("--audio", action="store_true",
-                        help="звук к себе: WAV → site/static/tmb/audio/gid-<код>.m4a")
-    parser.add_argument("--force", action="store_true", help="с --audio: перекодировать заново")
     parser.add_argument("--quiet", action="store_true", help="только итог")
     args = parser.parse_args(argv)
 
     rows = fetch(refresh=args.fetch)
-    if args.audio:
-        audio(rows, force=args.force, dry_run=args.dry_run, quiet=args.quiet)
-        if not args.apply:
-            return 0
     cards = st.iter_cards()
     index = st.build_index(cards)
     mapped, orphan = plan(rows, index)

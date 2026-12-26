@@ -5,8 +5,8 @@ import script from "./mobileguide.inline"
 
 // Страница «Мобильный гид» (данные/служебное/Мобильный гид.md, `гид: true`):
 // список объектов «Мобильного гида» администрации города с плеером у каждого
-// и картой. Данные — site/static/tmb/guide.json (`tmb gen`), звук —
-// site/static/tmb/audio/gid-<код>.m4a (`tmb mobgid --audio`).
+// и картой. Данные — site/static/tmb/guide.json (`tmb gen`), звук — прямые
+// ссылки на .WAV администрации из поля `аудиогид`.
 // Разметку списка и карту строит mobileguide.inline.ts: 45 объектов в HTML
 // страницы не пишем — они приходят JSON-ом и рисуются по месту.
 const MobileGuide: QuartzComponent = (props: QuartzComponentProps) => {

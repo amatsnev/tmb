@@ -1,8 +1,8 @@
 // Страница «Мобильный гид»: список объектов «Мобильного гида» с плеером
 // у каждого, карта с номерами и «рядом со мной» по геолокации браузера.
 //
-// Данные — site/static/tmb/guide.json (`tmb gen`), звук —
-// site/static/tmb/audio/gid-<код>.m4a (`tmb mobgid --audio`). Плееры те же,
+// Данные — site/static/tmb/guide.json (`tmb gen`), звук — прямые ссылки на .WAV
+// администрации из поля `аудиогид` (своей копии у нас нет). Плееры те же,
 // что на карточке (audioguide.inline.ts): после отрисовки списка посылаем
 // событие `tmb:players`, и они оживают.
 
@@ -13,9 +13,7 @@ type GuideObject = {
   gid: number
   title: string
   addr?: string
-  audio: string
   wav: string
-  seconds?: number
   lat?: number
   lon?: number
   thumb?: string
@@ -67,19 +65,18 @@ async function loadGuide(assets: string): Promise<GuideObject[]> {
   return Array.isArray(data?.objects) ? data.objects : []
 }
 
-function playerHtml(o: GuideObject, assetRoot: string): string {
-  const dur = fmt(o.seconds || 0)
-  const src = new URL(`static/tmb/audio/gid-${o.gid}.m4a`, assetRoot).href
+function playerHtml(o: GuideObject): string {
+  // Звук — тот же .WAV администрации, что стоит в поле `аудиогид`: его играет
+  // браузер, ничего не копируем и никуда не уводим.
   return (
     `<div class="tmb-audio" data-code="${o.gid}">` +
     `<button class="tmb-audio-btn" type="button" aria-label="Слушать: код ${o.gid}">` +
     `${PLAY_ICON}${PAUSE_ICON}</button>` +
     `<input class="tmb-audio-seek" type="range" min="0" max="1000" step="1" value="0"` +
     ` aria-label="Позиция звука">` +
-    `<span class="tmb-audio-time">${dur || "0:00"}</span>` +
-    `<audio class="tmb-audio-el" preload="none" src="${escapeHtml(src)}"></audio>` +
-    `<a class="tmb-audio-fallback" href="${escapeHtml(o.wav)}" target="_blank" rel="noopener">` +
-    `звук не открылся — послушать на сайте администрации</a>` +
+    `<span class="tmb-audio-time">0:00</span>` +
+    `<audio class="tmb-audio-el" preload="none" src="${escapeHtml(o.wav)}"></audio>` +
+    `<span class="tmb-audio-fallback">звук не открылся — попробуйте ещё раз</span>` +
     `</div>`
   )
 }
@@ -107,7 +104,7 @@ function itemHtml(
     `<div class="tmb-guide-body">` +
     (titleHtml.includes("<a ") ? titleHtml : `<span class="tmb-guide-title">${titleOnly}</span>`) +
     (o.addr ? `<div class="tmb-guide-addr">${escapeHtml(o.addr)}</div>` : "") +
-    playerHtml(o, assetRoot) +
+    playerHtml(o) +
     `</div>` +
     `<span class="tmb-guide-dist"></span>` +
     `</li>`

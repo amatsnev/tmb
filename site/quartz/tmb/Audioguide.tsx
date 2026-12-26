@@ -1,5 +1,4 @@
 import { QuartzComponent, QuartzComponentConstructor, QuartzComponentProps } from "../components/types"
-import { pathToRoot } from "../util/path"
 import style from "./audioguide.scss"
 import script from "./audioguide.inline"
 
@@ -10,10 +9,10 @@ import script from "./audioguide.inline"
 // объекта с таблички; слаг экспоната добавляется, только когда ссылок несколько
 // (у улицы их две, по сторонам), чтобы плашки различались. Нет поля — компонента нет.
 //
-// «Мобильный гид» слушается прямо на сайте: WAV администрации (12–36 МБ) пережат
-// в m4a 32 кбит/с (`tmb mobgid --audio`) и лежит у нас — /static/tmb/audio/gid-<код>.m4a.
-// Кнопка ▶ в плашке играет его тут же; ссылка на исходный WAV остаётся (источник
-// и запасной путь, если звук не открылся).
+// «Мобильный гид» слушается прямо на странице: в <audio> подставляется тот же
+// адрес .WAV, что лежит в поле `аудиогид`, — файл играет браузер, со своего
+// сервера администрации. Своей копии у нас нет: WAV весит 12–36 МБ, копировать
+// их незачем. Кнопка ▶ играет звук тут же, ничего не открывая.
 const HEADPHONES = (
   <svg
     class="tmb-audioguide-icon"
@@ -93,7 +92,7 @@ function codeOf(url: string): string {
 // Плеер «Мобильного гида»: кнопка, подпись, время, полоса позиции.
 // Вся плашка — одна кнопка: нажатие играет звук здесь же, в этом окне, ничего
 // не открывая. Файл не грузится до нажатия (`preload="none"`).
-function Player({ url, code, root }: { url: string; code: string; root: string }) {
+function Player({ url, code }: { url: string; code: string }) {
   return (
     <div class="tmb-audio" data-code={code}>
       <button
@@ -120,10 +119,8 @@ function Player({ url, code, root }: { url: string; code: string; root: string }
         value="0"
         aria-label="Позиция звука"
       />
-      <audio class="tmb-audio-el" preload="none" src={`${root}/static/tmb/audio/gid-${code}.m4a`} />
-      <a class="tmb-audio-fallback" href={url}>
-        звук не открылся — послушать на сайте администрации
-      </a>
+      <audio class="tmb-audio-el" preload="none" src={url} />
+      <span class="tmb-audio-fallback">звук не открылся — попробуйте ещё раз</span>
     </div>
   )
 }
@@ -132,14 +129,13 @@ const Audioguide: QuartzComponent = ({ fileData, displayClass }: QuartzComponent
   const fm = (fileData?.frontmatter ?? {}) as Record<string, unknown>
   const urls = audioguideUrls(fm)
   if (urls.length === 0) return null
-  const root = pathToRoot(fileData.slug!)
   return (
     <div class={displayClass ? `${displayClass} tmb-audioguide` : "tmb-audioguide"}>
       {urls.map((url) => {
         const source = sourceOf(url)
         const code = codeOf(url)
         if (source === "mobgid" && code) {
-          return <Player url={url} code={code} root={root} />
+          return <Player url={url} code={code} />
         }
         const note = urls.length > 1 ? slugOf(url) : ""
         return (

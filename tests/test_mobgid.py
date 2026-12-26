@@ -189,7 +189,7 @@ class ApplyTest(unittest.TestCase):
 
 
 class GuideTest(unittest.TestCase):
-    """Страница «Мобильный гид»: список объектов, звук у себя, длительность."""
+    """Страница «Мобильный гид»: список объектов и прямые ссылки на звук."""
 
     def test_guide_code_from_url(self):
         self.assertEqual(mg.guide_code(
@@ -197,31 +197,6 @@ class GuideTest(unittest.TestCase):
             "GID_46_Kommunalnaja_13.WAV"), 46)
         self.assertEqual(mg.guide_code(mg.SITE + "/x/gid_3_a.WAV"), 3)
         self.assertIsNone(mg.guide_code("https://ar.culture.ru/ru/subject/bratya-tolmachevy"))
-
-    def test_clock(self):
-        self.assertEqual(mg.clock(117.4), "1:57")
-        self.assertEqual(mg.clock(0), "0:00")
-        self.assertEqual(mg.clock(59.6), "1:00")
-
-    def _mvhd(self, timescale: int, duration: int, version: int = 0) -> bytes:
-        head = bytes([version, 0, 0, 0])
-        if version == 1:
-            body = head + b"\0" * 16 + timescale.to_bytes(4, "big") \
-                + duration.to_bytes(8, "big")
-        else:
-            body = head + b"\0" * 8 + timescale.to_bytes(4, "big") \
-                + duration.to_bytes(4, "big")
-        return b"\0\0\0\0ftypmp42" + b"\0\0\0\x20mvhd" + body
-
-    def test_mp4_seconds_reads_mvhd(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            for version, expected in ((0, 117.0), (1, 117.0)):
-                path = Path(tmp) / f"a{version}.m4a"
-                path.write_bytes(self._mvhd(24000, 24000 * 117, version))
-                self.assertAlmostEqual(mg.mp4_seconds(path), expected, places=1)
-            broken = Path(tmp) / "b.m4a"
-            broken.write_bytes(b"RIFF....WAVE")
-            self.assertEqual(mg.mp4_seconds(broken), 0.0)
 
     def test_guide_entries_by_code_and_fields(self):
         high = card("здания", "Городская усадьба купцов А.Ф. и С.Ф. Толмачёвых",
@@ -237,10 +212,12 @@ class GuideTest(unittest.TestCase):
         items = mg.guide_entries([high, low])
         self.assertEqual([i["gid"] for i in items], [43, 46])
         last = items[-1]
-        self.assertEqual(last["audio"], "/static/tmb/audio/gid-46.m4a")
+        # звук — прямая ссылка на файл администрации, своей копии и длительности нет
+        self.assertEqual(last["wav"], mg.SITE + "/f/GID_46_Kommunalnaja_13.WAV")
+        self.assertNotIn("audio", last)
+        self.assertNotIn("seconds", last)
         self.assertEqual(last["addr"], "Коммунальная улица, 13")
         self.assertEqual((last["lat"], last["lon"]), (52.723444, 41.452111))
-        self.assertNotIn("seconds", last)  # файла звука ещё нет
 
     def test_artefact_link_is_not_a_guide_object(self):
         only_art = card("здания", "Дом жилой с магазином",
@@ -249,13 +226,12 @@ class GuideTest(unittest.TestCase):
         self.assertEqual(mg.guide_entries([only_art]), [])
 
     def test_render_guide_counts(self):
-        items = [{"gid": 1, "title": "Дом", "addr": "Улица, 1", "audio": "/a/1.m4a",
-                  "wav": "https://x/GID_1.WAV", "seconds": 90.0, "lat": 52.7, "lon": 41.4},
-                 {"gid": 2, "title": "Дом два", "addr": "Улица, 2", "audio": "/a/2.m4a",
+        items = [{"gid": 1, "title": "Дом", "addr": "Улица, 1",
+                  "wav": "https://x/GID_1.WAV", "lat": 52.7, "lon": 41.4},
+                 {"gid": 2, "title": "Дом два", "addr": "Улица, 2",
                   "wav": "https://x/GID_2.WAV"}]
         text = mg.render_guide(items, [{"name": "Тамбовконцерт"}])
         self.assertIn("Объектов в вики: **2**", text)
-        self.assertIn("со звуком **1**", text)
         self.assertIn("с координатами на карте **1**", text)
         self.assertIn("Тамбовконцерт", text)
 

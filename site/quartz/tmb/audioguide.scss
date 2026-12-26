@@ -137,10 +137,11 @@
   cursor: pointer;
 }
 
-// Ссылка на исходный WAV: видна, только если наш звук не открылся.
+// Подсказка «звук не открылся»: видна, только если файл не заиграл.
 .tmb-audio-fallback {
   display: none;
   font-size: 0.8rem;
+  color: var(--gray);
 }
 
 .tmb-audio.is-failed .tmb-audio-fallback {

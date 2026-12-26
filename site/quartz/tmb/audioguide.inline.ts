@@ -1,9 +1,9 @@
 // Плеер «Мобильного гида» на карточке и на странице «Мобильный гид».
 //
-// Звук — своя копия объекта: /static/tmb/audio/gid-<код>.m4a (`tmb mobgid --audio`),
-// файл тянется только по нажатию (`preload="none"`). Играет один плеер за раз:
-// на странице-гиде их под пятьдесят. Если файл не открылся (404, нет кодека) —
-// показываем ссылку на исходный WAV администрации (класс is-failed).
+// Звук — сам файл администрации (поле `аудиогид`, .WAV): он и стоит в <audio src>,
+// ничего не копируем. Файл тянется только по нажатию (`preload="none"`). Играет
+// один плеер за раз: на странице-гиде их под пятьдесят. Если файл не открылся
+// (сеть, 404) — показываем подсказку (класс is-failed).
 
 let current: HTMLAudioElement | null = null
 
@@ -16,7 +16,10 @@ function fmt(sec: number): string {
 function paint(box: HTMLElement, audio: HTMLAudioElement): void {
   const time = box.querySelector<HTMLElement>(".tmb-audio-time")
   const seek = box.querySelector<HTMLInputElement>(".tmb-audio-seek")
-  if (time) time.textContent = fmt(audio.currentTime)
+  // пока не играет — показываем длительность, пока играет — позицию
+  const known = Number.isFinite(audio.duration) && audio.duration > 0
+  const shown = audio.paused && known ? audio.duration : audio.currentTime
+  if (time) time.textContent = fmt(shown)
   if (seek && Number.isFinite(audio.duration) && audio.duration > 0) {
     seek.value = String(Math.round((audio.currentTime / audio.duration) * 1000))
   }
