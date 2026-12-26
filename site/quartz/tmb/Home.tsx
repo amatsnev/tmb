@@ -3,8 +3,8 @@ import { pathToRoot, resolveRelative } from "../util/path"
 import style from "./home.scss"
 import script from "./home.inline"
 
-// Главная страница («index»): обложка со старым снимком, цифры, плитки
-// разделов, лента «Старый Тамбов», столбики по десятилетиям и анонс карты.
+// Главная страница («index»): обложка со старым снимком, плитки разделов,
+// лента «Старый Тамбов», столбики по десятилетиям и анонс карты.
 // Всё считается на сборке из frontmatter карточек (`allFiles`), руками
 // ничего не вписываем: новые карточки и снимки сами меняют цифры.
 // Текст под компонентом — по-прежнему `данные/index.md`.
@@ -199,15 +199,6 @@ const Home: QuartzComponent = ({ fileData, allFiles, cfg }: QuartzComponentProps
     str(fm["description"]) ||
     "Персоны, здания, храмы, улицы, учреждения, события, источники. Каждый факт — со ссылкой на источник, каждое упоминание — ссылка на карточку."
 
-  const stats = [
-    { value: cards.length, label: "карточек" },
-    { value: countOf("здание"), label: "зданий" },
-    { value: countOf("персона"), label: "персон" },
-    { value: countOf("фотография"), label: "фотографий" },
-    { value: countOf("улица"), label: "улиц" },
-    { value: countOf("храм"), label: "храмов" },
-  ]
-
   const tiles = [
     { ic: "🏛️", name: "Здания", desc: "ОКН Тамбова и не только", n: countOf("здание"), href: link("служебное/Каталог") + "#здание" },
     { ic: "👤", name: "Персоны", desc: "века, сферы, должности", n: countOf("персона"), href: link("персоны/index") },
@@ -271,15 +262,6 @@ const Home: QuartzComponent = ({ fileData, allFiles, cfg }: QuartzComponentProps
       <div class="tmb-home-manifest">
         <span>Краеведческие знания о Тамбове — в одном месте и со ссылками</span>
         <a href={link("О-проекте")}>О проекте →</a>
-      </div>
-
-      <div class="tmb-home-stats">
-        {stats.map((s) => (
-          <div class="tmb-home-stat">
-            <b>{s.value}</b>
-            <span>{s.label}</span>
-          </div>
-        ))}
       </div>
 
       <section class="tmb-home-sec">

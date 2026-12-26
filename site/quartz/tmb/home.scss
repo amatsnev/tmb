@@ -1,6 +1,6 @@
 @use "../styles/variables.scss" as *;
 
-// Главная страница: обложка, цифры, плитки разделов, лента снимков,
+// Главная страница: обложка, плитки разделов, лента снимков,
 // столбики десятилетий и анонс карты. Акцент — тёплый «кирпич/терракота»
 // (только на главной, остальные страницы живут на палитре Quartz).
 // Цвета берём из переменных темы, чтобы работала и тёмная тема.
@@ -146,34 +146,6 @@ h1.tmb-home-title {
 
   & a:hover {
     text-decoration: underline;
-  }
-}
-
-// --- цифры ---
-.tmb-home-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
-  gap: 0.7rem;
-  margin: 1.1rem 0 0.2rem;
-}
-
-.tmb-home-stat {
-  padding: 0.7rem 0.8rem;
-  border: 1px solid var(--lightgray);
-  border-radius: 12px;
-  background: var(--tmb-c-card);
-
-  & b {
-    display: block;
-    font-family: var(--headerFont);
-    font-size: 1.5rem;
-    line-height: 1.15;
-    color: var(--secondary);
-  }
-
-  & span {
-    font-size: 0.78rem;
-    color: var(--darkgray);
   }
 }
 
