@@ -82,6 +82,29 @@
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.25);
 }
 
+// На карточке плашка целиком — кнопка: тот же вид, что у ссылки «Артефакта»,
+// но ширина по содержимому (круглая кнопка ▶ остаётся на странице-гиде).
+.tmb-audio-btn.tmb-audioguide-link {
+  width: auto;
+  height: auto;
+  padding: 0.28rem 0.6rem 0.28rem 0.55rem;
+  font-family: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+}
+
+.tmb-audio-icons {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.15rem;
+}
+
+.tmb-audio-icons .tmb-audio-play-icon,
+.tmb-audio-icons .tmb-audio-pause-icon {
+  width: 1rem;
+  height: 1rem;
+}
+
 .tmb-audio-play-icon,
 .tmb-audio-pause-icon {
   width: 1.15rem;

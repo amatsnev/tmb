@@ -292,7 +292,7 @@ function renderField(
         {urls.map((u, i) => (
           <span key={i}>
             {i > 0 ? " · " : null}
-            <a class="external" href={u} target="_blank" rel="noopener">
+            <a class="external" href={u}>
               {audioguideLabel(u)}
             </a>
           </span>

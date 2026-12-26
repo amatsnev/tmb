@@ -90,30 +90,26 @@ function codeOf(url: string): string {
   return m ? m[1] : ""
 }
 
-// Плеер «Мобильного гида»: кнопка, подпись-ссылка на первоисточник, время,
-// полоса позиции. Файл не грузится до нажатия (`preload="none"`).
+// Плеер «Мобильного гида»: кнопка, подпись, время, полоса позиции.
+// Вся плашка — одна кнопка: нажатие играет звук здесь же, в этом окне, ничего
+// не открывая. Файл не грузится до нажатия (`preload="none"`).
 function Player({ url, code, root }: { url: string; code: string; root: string }) {
   return (
     <div class="tmb-audio" data-code={code}>
       <button
-        class="tmb-audio-btn"
+        class="tmb-audio-btn tmb-audioguide-link"
         type="button"
         aria-label={`Слушать: Мобильный гид, код ${code}`}
-      >
-        {PLAY_ICON}
-        {PAUSE_ICON}
-      </button>
-      <a
-        class="tmb-audioguide-link"
-        href={url}
-        target="_blank"
-        rel="noopener"
-        title={TITLES.mobgid + " (исходный WAV на сайте администрации)"}
+        title="Звуковая экскурсия «Мобильного гида» администрации города Тамбова"
       >
         {HEADPHONES}
         <span class="tmb-audioguide-label">{LABELS.mobgid}</span>
         <span class="tmb-audioguide-note">код {code}</span>
-      </a>
+        <span class="tmb-audio-icons">
+          {PLAY_ICON}
+          {PAUSE_ICON}
+        </span>
+      </button>
       <span class="tmb-audio-time">0:00</span>
       <input
         class="tmb-audio-seek"
@@ -125,7 +121,7 @@ function Player({ url, code, root }: { url: string; code: string; root: string }
         aria-label="Позиция звука"
       />
       <audio class="tmb-audio-el" preload="none" src={`${root}/static/tmb/audio/gid-${code}.m4a`} />
-      <a class="tmb-audio-fallback" href={url} target="_blank" rel="noopener">
+      <a class="tmb-audio-fallback" href={url}>
         звук не открылся — послушать на сайте администрации
       </a>
     </div>
@@ -147,13 +143,7 @@ const Audioguide: QuartzComponent = ({ fileData, displayClass }: QuartzComponent
         }
         const note = urls.length > 1 ? slugOf(url) : ""
         return (
-          <a
-            class="tmb-audioguide-link"
-            href={url}
-            target="_blank"
-            rel="noopener"
-            title={TITLES[source]}
-          >
+          <a class="tmb-audioguide-link" href={url} title={TITLES[source]}>
             {HEADPHONES}
             <span class="tmb-audioguide-label">{LABELS[source]}</span>
             {note ? <span class="tmb-audioguide-note">{note}</span> : null}
