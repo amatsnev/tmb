@@ -25,9 +25,15 @@ def _all_cards():
     return st.iter_cards()
 
 
+def _root_pages() -> list[st.Card]:
+    """Страницы верхнего уровня (`данные/*.md`: главная, «О проекте») — не карточки,
+    но их `[[ссылки]]` тоже надо проверять."""
+    return [st.read_card(p) for p in sorted(st.DATA.glob("*.md"))]
+
+
 def _service_titles() -> set[str]:
-    """Заголовки генерируемых страниц (данные/служебное/*) и главной — ссылки на них не красные."""
-    titles = {"index"}
+    """Заголовки страниц (данные/*.md и данные/служебное/*) — ссылки на них не красные."""
+    titles = {p.stem for p in st.DATA.glob("*.md")}
     folder = st.DATA / "служебное"
     if folder.exists():
         titles |= {p.stem for p in folder.glob("*.md")}
@@ -39,7 +45,7 @@ def _link_report(cards, index):
     """Битые ссылки: список (цель, карточка-источник, строка)."""
     service = _service_titles()
     broken = []
-    for card in cards:
+    for card in list(cards) + _root_pages():
         for target, line in card.links():
             if st.resolve(target, index) is not None:
                 continue
@@ -673,6 +679,9 @@ def main(argv=None) -> int:
     if cmd == "status":
         import tmb_status
         return tmb_status.cli(argv[1:])
+    if cmd == "coords":
+        import tmb_coords
+        return tmb_coords.main(argv[1:])
     if cmd == "fill":
         import tmb_fill
         return tmb_fill.main(argv[1:])
@@ -731,6 +740,7 @@ def main(argv=None) -> int:
                             ("telegram", "фото из публичной ленты Telegram-канала"),
                             ("photo", "фотографии: карточки, импорт, карта"),
                             ("status", "сохранность зданий: отчёт об утрате и запись статуса"),
+                            ("coords", "сверка координат с OSM по адресам: отчёт"),
                             ("streets", "карточки улиц из адресов и ссылки на них"),
                             ("rulers", "правители губернии и епископы из статей Википедии"),
                             ("collect", "сводные таблицы-сборники (должности, хронология)"),

@@ -5,6 +5,8 @@
 и пересобирается при каждом запуске. Что попадает:
 
 - здание/храм/сооружение: улицы (поле `улицы`), автор проекта / архитектор, жильцы (обратно из `жил_в` персон);
+- здание: ансамбль (поле `ансамбль`, ссылка на карточку ансамбля) и состав ансамбля
+  (обратно: дома, у которых в `ансамбль` указан этот);
 - улица: здания на ней (обратная выборка по полю `улицы`);
 - некрополь: кто похоронен (обратно из `похоронен_на` персон);
 - персона: должность → сводная таблица, погребение, место жительства и могила (`жил_в`, `похоронен_на`), место работы (`работал_в`);
@@ -48,9 +50,11 @@ def _names(values) -> list[str]:
 
 def related_for(card: st.Card, index: dict, on_street: dict[str, list[str]],
                 lived: dict[str, list[str]] | None = None,
-                buried: dict[str, list[str]] | None = None) -> list[str]:
+                buried: dict[str, list[str]] | None = None,
+                ensemble: dict[str, list[str]] | None = None) -> list[str]:
     lived = lived or {}
     buried = buried or {}
+    ensemble = ensemble or {}
     front = card.front
     items: list[str] = []
     ctype = card.type
@@ -68,6 +72,10 @@ def related_for(card: st.Card, index: dict, on_street: dict[str, list[str]],
         if front.get("располагалось_в"):
             for name in _names(front.get("располагалось_в")):
                 items.append(f"- [[{name}]] — здание")
+        for name in _names(front.get("ансамбль")):
+            items.append(f"- [[{name}]] — ансамбль")
+        for name in ensemble.get(card.title, []):
+            items.append(f"- [[{name}]] — в составе")
         for name in lived.get(card.title, []):
             items.append(f"- [[{name}]] — жил")
         for name in buried.get(card.title, []):
@@ -106,15 +114,18 @@ def _insert_block(body: str, block: str) -> str:
     return body.rstrip() + "\n\n" + block
 
 
-def run(dry_run: bool = False) -> int:
+def run(dry_run: bool = False, only: set[str] | None = None) -> int:
     cards = st.iter_cards()
     index = st.build_index(cards)
     on_street: dict[str, list[str]] = {}
     lived: dict[str, list[str]] = {}
     buried: dict[str, list[str]] = {}
+    ensemble: dict[str, list[str]] = {}
     for card in cards:
         for name in _names(card.front.get("улицы")):
             on_street.setdefault(name, []).append(card.title)
+        for name in _names(card.front.get("ансамбль")):
+            ensemble.setdefault(name, []).append(card.title)
         if card.type == "персона":
             for name in _names(card.front.get("жил_в")):
                 lived.setdefault(name, []).append(card.title)
@@ -122,7 +133,9 @@ def run(dry_run: bool = False) -> int:
                 buried.setdefault(name, []).append(card.title)
     changed = empty = 0
     for card in cards:
-        items = related_for(card, index, on_street, lived, buried)
+        if only and card.title not in only:
+            continue
+        items = related_for(card, index, on_street, lived, buried, ensemble)
         body = BLOCK_RE.sub("", card.body).rstrip("\n")
         if not items:
             empty += 1
@@ -148,8 +161,10 @@ def run(dry_run: bool = False) -> int:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="tmb related")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--only", nargs="+", metavar="КАРТОЧКА",
+                        help="пересобрать только перечисленные карточки")
     args = parser.parse_args(argv)
-    return run(args.dry_run)
+    return run(args.dry_run, set(args.only) if args.only else None)
 
 
 if __name__ == "__main__":

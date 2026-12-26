@@ -266,6 +266,13 @@ const Home: QuartzComponent = ({ fileData, allFiles, cfg }: QuartzComponentProps
         </div>
       </div>
 
+      {/* Строка-манифест под обложкой: цель сайта и ссылка на страницу «О проекте»
+          (данные/О проекте.md; слаг Quartz — с дефисом вместо пробела). */}
+      <div class="tmb-home-manifest">
+        <span>Краеведческие знания о Тамбове — в одном месте и со ссылками</span>
+        <a href={link("О-проекте")}>О проекте →</a>
+      </div>
+
       <div class="tmb-home-stats">
         {stats.map((s) => (
           <div class="tmb-home-stat">

@@ -1,0 +1,38 @@
+@use "../styles/variables.scss" as *;
+
+// Подвал сайта (компонент Footer из tmb/): «версия данных» — дата последнего
+// обновления карточек — и ссылки. Стоит последним в #quartz-body (grid-footer),
+// на всю ширину страницы; штатный подвал Quartz заменён.
+
+footer.tmb-footer {
+  padding: 1rem 0 3rem;
+  border-top: 1px solid var(--lightgray);
+  font-size: 0.85rem;
+  color: var(--darkgray);
+
+  & p {
+    margin: 0 0 0.35rem;
+  }
+
+  & ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem 1rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  & a {
+    color: var(--secondary);
+    text-decoration: none;
+  }
+
+  & a:hover {
+    text-decoration: underline;
+  }
+
+  @media all and ($mobile) {
+    padding: 0.8rem 0 2rem;
+  }
+}

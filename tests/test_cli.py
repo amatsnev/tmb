@@ -387,6 +387,32 @@ class ValidatorCatchesErrorsTest(unittest.TestCase):
         self.assertIn("Неизвестный дом", result.stdout)
 
 
+class RootPageLinksTest(unittest.TestCase):
+    """Страницы верхнего уровня `данные/*.md` — не карточки, но их ссылки проверяются,
+    а сами они — не красные ссылки для карточек."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.workspace = copy_workspace(Path(self._tmp.name))
+
+    def test_links_reports_missing_target_in_root_page(self):
+        page = self.workspace / "данные" / "О проекте.md"
+        page.write_text(page.read_text(encoding="utf-8") + "\n- [[Неизвестная страница]]\n",
+                        encoding="utf-8")
+        result = run_cli(self.workspace, "links", "--show", "50")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Неизвестная страница", result.stdout)
+
+    def test_card_link_to_root_page_is_not_red(self):
+        card = self.workspace / "данные" / "термины" / "Тестовая сноска.md"
+        card.write_text("---\ntype: термин\nid: W-9998\n---\n\nСм. [[О проекте]].\n",
+                        encoding="utf-8")
+        result = run_cli(self.workspace, "links")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("все ссылки на месте", result.stdout)
+
+
 @unittest.skipUnless(os.environ.get("TMB_SLOW"), "set TMB_SLOW=1 to run the slow gen test")
 class GenIdempotencyTest(unittest.TestCase):
     def test_gen_is_idempotent_and_keeps_validators_green(self):

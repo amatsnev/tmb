@@ -8,6 +8,7 @@ import CityMap from "./quartz/tmb/CityMap"
 import Audioguide from "./quartz/tmb/Audioguide"
 import PageTitle from "./quartz/tmb/PageTitle"
 import Home from "./quartz/tmb/Home"
+import Footer from "./quartz/tmb/Footer"
 
 // На главной свой заголовок и обложка (Home): штатные заголовок статьи,
 // хлебные крошки и строка «дата · время чтения» там не нужны.
@@ -49,11 +50,11 @@ export const sharedPageComponents: SharedLayout = {
   head: Component.Head(),
   header: [],
   afterBody: [],
-  footer: Component.Footer({
-    links: {
-      GitHub: "https://github.com/jackyzha0/quartz",
-      "Discord Community": "https://discord.gg/cRFFHYye7t",
-    },
+  // Подвал свой (tmb/Footer): вместо «Quartz v…» и чужих ссылок на GitHub и Discord
+  // Quartz — версия данных (дата последнего обновления карточек), их число и ссылки
+  // на «О проекте» и исходники.
+  footer: Footer({
+    repo: "https://github.com/amatsnev/tmb",
   }),
 }
 

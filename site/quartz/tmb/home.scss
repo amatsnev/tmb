@@ -122,6 +122,33 @@ h1.tmb-home-title {
   }
 }
 
+// --- строка-манифест под обложкой (ссылка на «О проекте») ---
+.tmb-home-manifest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.8rem;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: 1rem;
+  padding: 0.7rem 1rem;
+  border-left: 3px solid var(--tmb-c-accent);
+  border-radius: 10px;
+  background: var(--tmb-c-accent-soft);
+  font-size: 0.95rem;
+  color: var(--darkgray);
+
+  & a {
+    color: var(--tmb-c-accent);
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  & a:hover {
+    text-decoration: underline;
+  }
+}
+
 // --- цифры ---
 .tmb-home-stats {
   display: grid;
@@ -390,5 +417,11 @@ h1.tmb-home-title {
 
   .tmb-home-btn {
     margin-left: 0;
+  }
+
+  // строка-манифест: текст и ссылка друг под другом
+  .tmb-home-manifest {
+    flex-direction: column;
+    gap: 0.3rem;
   }
 }
