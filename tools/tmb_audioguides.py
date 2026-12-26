@@ -145,7 +145,8 @@ def render(cards: list[st.Card]) -> str:
     out = [f"Аудиогиды по объектам: карточек со звуком — {len(with_audio)}; "
            f"{SOURCE_NAME[MOBGID]} — {per[MOBGID]}, {SOURCE_NAME[ARTEFACT]} — {per[ARTEFACT]}, "
            f"оба источника — {both}. Таблица собирается из поля `аудиогид` карточек "
-           "командой `tmb audioguides` (и `tmb gen`)[^1].", ""]
+           "командой `tmb audioguides` (и `tmb gen`)[^1]. Слушать «Мобильный гид» можно "
+           "прямо на сайте: [[Мобильный гид]] — список объектов с плеером и картой.", ""]
     for ctype, label in GROUPS:
         group = sorted((c for c in with_audio if _group(c) == ctype),
                        key=lambda c: c.title)

@@ -438,6 +438,10 @@ def cmd_gen(args) -> int:
     path = tmb_buildings.build_map_page()
     print("записано:", path.relative_to(st.ROOT))
     tmb_buildings.build_map()
+    import tmb_mobgid
+    tmb_mobgid.build_guide()
+    path = tmb_mobgid.build_guide_page(tmb_mobgid.fetch(cache_only=True))
+    print("записано:", path.relative_to(st.ROOT))
     return 0
 
 

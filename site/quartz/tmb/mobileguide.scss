@@ -1,0 +1,175 @@
+@use "../styles/variables.scss" as *;
+
+// Страница «Мобильный гид»: список объектов с плеером и карта с номерами.
+// Цвета — из темы Quartz, чтобы работало и в светлой, и в тёмной.
+
+.tmb-guide {
+  margin: 0 0 1.5rem 0;
+}
+
+.tmb-guide-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  margin-bottom: 0.6rem;
+}
+
+.tmb-guide-near,
+.tmb-guide-playall {
+  padding: 0.32rem 0.8rem;
+  border: 1px solid var(--lightgray);
+  border-radius: 999px;
+  background: var(--light);
+  color: var(--dark);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.tmb-guide-near:hover,
+.tmb-guide-playall:hover,
+.tmb-guide-near:focus-visible,
+.tmb-guide-playall:focus-visible {
+  background: var(--secondary);
+  border-color: var(--secondary);
+  color: var(--light);
+}
+
+.tmb-guide-count {
+  font-size: 0.8rem;
+  color: var(--gray);
+}
+
+.tmb-guide-map {
+  height: min(52vh, 420px);
+  margin-bottom: 0.5rem;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--lightgray);
+}
+
+.tmb-guide-status {
+  min-height: 1.2rem;
+  margin-bottom: 0.6rem;
+  font-size: 0.85rem;
+  color: var(--darkgray);
+}
+
+.tmb-guide-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tmb-guide-item {
+  display: grid;
+  grid-template-columns: 1.9rem 4.2rem 1fr auto;
+  gap: 0.5rem 0.7rem;
+  align-items: center;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--lightgray);
+  border-radius: 8px;
+  background: var(--light);
+}
+
+.tmb-guide-item.is-active {
+  border-color: var(--secondary);
+  box-shadow: 0 0 0 1px var(--secondary);
+}
+
+.tmb-guide-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 999px;
+  background: var(--secondary);
+  color: var(--light);
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.tmb-guide-thumb {
+  width: 4.2rem;
+  height: 3.2rem;
+  border-radius: 5px;
+  object-fit: cover;
+  background: var(--lightgray);
+}
+
+.tmb-guide-body {
+  min-width: 0;
+}
+
+.tmb-guide-title {
+  display: block;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.tmb-guide-addr {
+  font-size: 0.8rem;
+  color: var(--gray);
+}
+
+.tmb-guide-dist {
+  font-size: 0.8rem;
+  color: var(--darkgray);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+// Номер на карте: кружок с кодом объекта, как табличка на доме.
+.tmb-guide-pin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--secondary);
+  color: var(--light);
+  font-size: 0.7rem;
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+.tmb-guide-pin span {
+  line-height: 1;
+}
+
+@media all and ($mobile) {
+  .tmb-guide-item {
+    grid-template-columns: 1.7rem 1fr auto;
+    grid-template-areas:
+      "num body dist"
+      "num body body";
+  }
+
+  .tmb-guide-num {
+    grid-area: num;
+    width: 1.7rem;
+    height: 1.7rem;
+  }
+
+  .tmb-guide-thumb {
+    display: none;
+  }
+
+  .tmb-guide-body {
+    grid-area: body;
+  }
+
+  .tmb-guide-dist {
+    grid-area: dist;
+  }
+
+  .tmb-guide-map {
+    height: min(45vh, 320px);
+  }
+}

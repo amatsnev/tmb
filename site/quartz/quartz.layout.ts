@@ -5,6 +5,7 @@ import { simplifySlug } from "./quartz/util/path"
 import Infobox from "./quartz/tmb/Infobox"
 import Map from "./quartz/tmb/Map"
 import CityMap from "./quartz/tmb/CityMap"
+import MobileGuide from "./quartz/tmb/MobileGuide"
 import Audioguide from "./quartz/tmb/Audioguide"
 import PageTitle from "./quartz/tmb/PageTitle"
 import Home from "./quartz/tmb/Home"
@@ -84,6 +85,8 @@ export const defaultContentPageLayout: PageLayout = {
     Component.MobileOnly(Infobox()),
     Component.MobileOnly(Map()),
     CityMap(),
+    // Страница «Мобильный гид» (`гид: true`): список объектов со звуком и картой.
+    MobileGuide(),
   ],
   left: [
     PageTitle(),
