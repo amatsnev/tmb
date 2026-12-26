@@ -1,0 +1,109 @@
+@use "../styles/variables.scss" as *;
+
+// Новогодняя гирлянда (компонент Garland из tmb/): полоса вверху каждой
+// страницы. Стоит в пустом поле над содержимым — у .page-header margin-top
+// 6rem, у боковых колонок padding: 6rem 2rem 2rem 2rem (на телефоне 2rem), —
+// а сама полоса ниже 2.6rem (1.8rem на телефоне) не опускается. Поэтому она
+// ничего не перекрывает и не сдвигает вёрстку: ни заголовок сайта в левой
+// колонке, ни обложку главной.
+.tmb-garland {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.6rem;
+  z-index: 2; // ниже .navigation-progress (999), поиска и попапов
+  overflow: hidden; // шнур с лампочками шире окна — лишнее обрезаем
+  pointer-events: none; // украшение не перехватывает клики
+  color: var(--gray); // шнур (лампочки ставят свой цвет сами)
+  // Фон страницы: пока читатель не прокрутил, полосы не видно вовсе, а когда
+  // текст идёт вверх, он уходит под неё, а не просвечивает сквозь шнур.
+  // Нижние 12% — растушёвка, чтобы край не резал глаз.
+  background: linear-gradient(to bottom, var(--light) 88%, transparent);
+
+  & svg {
+    display: block;
+    height: 100%;
+  }
+
+  @media all and ($mobile) {
+    height: 1.8rem;
+  }
+}
+
+// На телефоне над названием сайта пустого поля всего 1rem (у страниц с
+// проводником — `.sidebar.left:has(.explorer) { padding: 1rem 0 }`), и полоса
+// 1.8rem его бы перекрыла. В сезон добавляем названию место под полосу.
+// Правило завязано на контейнер гирлянды в HTML (его отдаёт сборка), поэтому
+// вёрстка не дёргается после загрузки, а вне сезона всё как было.
+@media all and ($mobile) {
+  :root:has(.tmb-garland) .page > #quartz-body .sidebar.left,
+  :root:has(.tmb-garland) .page > #quartz-body .sidebar.left:has(.explorer) {
+    padding-top: 2.2rem;
+  }
+}
+
+// Режим чтения — без украшений: он и боковые колонки гасит.
+:root[reader-mode="on"] .tmb-garland {
+  display: none;
+}
+
+// Лампочка на шнуре. Ставит их garland.inline.ts: left — по шнуру в px,
+// top — по той же параболе провиса, color — свой у каждой, --d — задержка
+// мерцания (чтобы огоньки не мигали строем).
+.tmb-garland-bulb {
+  position: absolute;
+  width: 0.42rem;
+  height: 0.62rem;
+  margin-left: -0.21rem;
+  border-radius: 45% 45% 55% 55%;
+  background: currentColor;
+  box-shadow: 0 0 0.35rem 0.05rem currentColor;
+  animation: tmb-garland-twinkle 2.6s ease-in-out infinite;
+  animation-delay: calc(var(--d, 0) * -1s);
+
+  // Патрон-колпачок над лампочкой: без него огонёк читается точкой.
+  &::before {
+    content: "";
+    position: absolute;
+    top: -0.14rem;
+    left: 50%;
+    width: 0.3rem;
+    height: 0.16rem;
+    margin-left: -0.15rem;
+    border-radius: 0.06rem;
+    background: var(--darkgray);
+    opacity: 0.5;
+  }
+
+  @media all and ($mobile) {
+    width: 0.3rem;
+    height: 0.45rem;
+    margin-left: -0.15rem;
+
+    &::before {
+      top: -0.1rem;
+      width: 0.22rem;
+      height: 0.12rem;
+      margin-left: -0.11rem;
+    }
+  }
+}
+
+@keyframes tmb-garland-twinkle {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+// Кому анимация мешает — лампочки просто горят.
+@media (prefers-reduced-motion: reduce) {
+  .tmb-garland-bulb {
+    animation: none;
+    opacity: 0.85;
+  }
+}

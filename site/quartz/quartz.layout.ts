@@ -10,6 +10,7 @@ import Audioguide from "./quartz/tmb/Audioguide"
 import PageTitle from "./quartz/tmb/PageTitle"
 import Home from "./quartz/tmb/Home"
 import Footer from "./quartz/tmb/Footer"
+import Garland from "./quartz/tmb/Garland"
 
 // На главной свой заголовок и обложка (Home): штатные заголовок статьи,
 // хлебные крошки и строка «дата · время чтения» там не нужны.
@@ -49,7 +50,9 @@ const graphFits = ({ fileData, allFiles }: QuartzComponentProps): boolean => {
 // components shared across all pages
 export const sharedPageComponents: SharedLayout = {
   head: Component.Head(),
-  header: [],
+  // Новогодняя гирлянда вверху каждой страницы (сезон — tmb/garland-season.ts:
+  // с 1 декабря по 13 января, дальше компонент не отдаёт даже контейнер).
+  header: [Garland()],
   afterBody: [],
   // Подвал свой (tmb/Footer): вместо «Quartz v…» и чужих ссылок на GitHub и Discord
   // Quartz — версия данных (дата последнего обновления карточек), их число и ссылки
